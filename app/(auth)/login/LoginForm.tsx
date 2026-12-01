@@ -8,16 +8,21 @@ import { Button } from "@/components/ui";
 
 const t = pt.login;
 
+// Sign-in by email code (OTP). The code works in any browser or device,
+// unlike the link, which needs the same browser that asked for it — and on
+// iPhone the link opens in Safari, not in the installed app.
+
 export function LoginForm() {
   const params = useSearchParams();
   const [email, setEmail] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
+  const [code, setCode] = useState("");
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "verifying">("idle");
   const [error, setError] = useState<string | null>(
-    params.get("expirou") ? t.expired : params.get("erro") ? t.callbackError : null,
+    params.get("expirou") ? t.expired : params.get("erro") === "browser" ? t.otherBrowser : params.get("erro") ? t.callbackError : null,
   );
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function send(e?: React.FormEvent) {
+    e?.preventDefault();
     if (!supabaseEnabled) return;
     setState("sending");
     setError(null);
@@ -27,22 +32,71 @@ export function LoginForm() {
     });
     if (error) {
       setState("idle");
-      setError(error.status === 403 || /autorizado|not allowed/i.test(error.message) ? t.notAllowed : t.error);
+      setError(
+        error.status === 429 ? t.rateLimited : error.status === 403 || /autorizado|not allowed/i.test(error.message) ? t.notAllowed : t.error,
+      );
       return;
     }
     setState("sent");
   }
 
+  async function verify(e: React.FormEvent) {
+    e.preventDefault();
+    setState("verifying");
+    setError(null);
+    const { error } = await supabaseBrowser().auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: "email" });
+    if (error) {
+      setState("sent");
+      setCode("");
+      setError(error.status === 429 ? t.rateLimited : t.otpWrong);
+      return;
+    }
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload so the proxy sees the new session cookies
+    window.location.href = "/login/2fa";
+  }
+
   return (
     <>
       <h1 className="text-3xl font-semibold tracking-tight">{pt.app.name}</h1>
-      <p className="mt-2 text-ink-2">{t.intro}</p>
-      {state === "sent" ? (
-        <p role="status" className="mt-8 rounded-2xl bg-surface p-4">
-          {t.sent(email)}
-        </p>
+      <p className="mt-2 text-ink-2">{state === "sent" || state === "verifying" ? t.sent(email) : t.intro}</p>
+      {state === "sent" || state === "verifying" ? (
+        <form onSubmit={verify} className="mt-8 space-y-3">
+          <label htmlFor="otp" className="block text-sm font-medium">
+            {t.otpCode}
+          </label>
+          <input
+            id="otp"
+            className="field tabular text-center text-2xl tracking-[0.3em]"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            pattern="[0-9]{6,10}"
+            maxLength={10}
+            required
+            autoFocus
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+          />
+          <Button type="submit" className="w-full" disabled={state === "verifying" || code.length < 6}>
+            {t.otpConfirm}
+          </Button>
+          <div className="flex justify-between text-sm">
+            <button type="button" className="font-medium text-accent" onClick={() => send()}>
+              {t.otpResend}
+            </button>
+            <button
+              type="button"
+              className="text-ink-2"
+              onClick={() => {
+                setState("idle");
+                setCode("");
+              }}
+            >
+              {t.otpOtherEmail}
+            </button>
+          </div>
+        </form>
       ) : (
-        <form onSubmit={submit} className="mt-8 space-y-3">
+        <form onSubmit={send} className="mt-8 space-y-3">
           <label htmlFor="email" className="block text-sm font-medium">
             {t.email}
           </label>
