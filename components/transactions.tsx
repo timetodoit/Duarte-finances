@@ -1,0 +1,258 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import type { Transaction } from "@/lib/types";
+import { useFinance } from "@/lib/store/store";
+import { formatDay, formatShortDate } from "@/lib/format";
+import { pt } from "@/lib/i18n/pt";
+import { AreaChip, Button, CategoryIcon, Money, Sheet, categoryLabel, useToast } from "./ui";
+
+const t = pt.movimentos;
+
+export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick?: () => void }) {
+  const { categoryById, areaById } = useFinance();
+  const cat = tx.categoryId ? categoryById.get(tx.categoryId) : null;
+  const area = tx.areaId ? areaById.get(tx.areaId) : null;
+  return (
+    <button onClick={onClick} className="flex w-full items-center gap-3 py-2.5 text-left">
+      <CategoryIcon category={cat} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium">{tx.merchant}</span>
+        <span className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-2">
+          <span className={`truncate ${cat ? "" : "font-medium text-warn"}`}>{categoryLabel(cat, categoryById)}</span>
+          <AreaChip area={area} />
+          {tx.note && <span aria-label={t.edit.note}>📝</span>}
+        </span>
+      </span>
+      <Money cents={tx.amountCents} className="font-medium" />
+    </button>
+  );
+}
+
+/** List grouped by day, with progressive rendering for long lists. */
+export function TransactionList({ items, onSelect }: { items: Transaction[]; onSelect: (tx: Transaction) => void }) {
+  const [limit, setLimit] = useState(120);
+  const groups = useMemo(() => {
+    const out: { day: string; items: Transaction[] }[] = [];
+    for (const tx of items.slice(0, limit)) {
+      const last = out[out.length - 1];
+      if (last && last.day === tx.bookedAt) last.items.push(tx);
+      else out.push({ day: tx.bookedAt, items: [tx] });
+    }
+    return out;
+  }, [items, limit]);
+
+  return (
+    <div className="space-y-4">
+      {groups.map((g) => (
+        <section key={g.day}>
+          <h3 className="sticky top-0 z-10 bg-bg/95 py-1 text-xs font-semibold tracking-wide text-ink-2 uppercase backdrop-blur">
+            {formatDay(g.day)}
+          </h3>
+          <div className="divide-y divide-line rounded-2xl bg-surface px-3">
+            {g.items.map((tx) => (
+              <TransactionRow key={tx.id} tx={tx} onClick={() => onSelect(tx)} />
+            ))}
+          </div>
+        </section>
+      ))}
+      {items.length > limit && (
+        <Button variant="secondary" className="w-full" onClick={() => setLimit((l) => l + 200)}>
+          {pt.common.seeAll} ({items.length - limit})
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function CategorySelect({
+  value,
+  onChange,
+  id,
+  includeNone = true,
+  noneLabel = pt.common.none,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  id?: string;
+  includeNone?: boolean;
+  noneLabel?: string;
+}) {
+  const { categories } = useFinance();
+  const groups = [
+    { kind: "expense", label: "Despesas" },
+    { kind: "income", label: "Receitas" },
+    { kind: "transfer", label: "Transferências" },
+  ] as const;
+  return (
+    <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
+      {includeNone && <option value="">{noneLabel}</option>}
+      {groups.map((g) => (
+        <optgroup key={g.kind} label={g.label}>
+          {categories
+            .filter((c) => c.kind === g.kind && !c.parentId)
+            .flatMap((c) => [
+              <option key={c.id} value={c.id}>
+                {c.icon} {c.name}
+              </option>,
+              ...categories
+                .filter((s) => s.parentId === c.id)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {"   "}
+                    {s.icon} {c.name} › {s.name}
+                  </option>
+                )),
+            ])}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+export function AreaPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { areas } = useFinance();
+  const opts = [...areas.map((a) => ({ id: a.id, label: `${a.icon} ${a.name}` })), { id: "", label: pt.common.noArea }];
+  return (
+    <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={t.edit.area}>
+      {opts.map((o) => (
+        <button
+          key={o.id || "none"}
+          type="button"
+          role="radio"
+          aria-checked={value === o.id}
+          onClick={() => onChange(o.id)}
+          className={`rounded-full border px-3 py-1.5 text-sm transition ${
+            value === o.id ? "border-accent bg-accent-soft font-medium text-accent" : "border-line bg-surface text-ink"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Edit category/area/note. When category or area changes, asks
+ * "Aplicar sempre a «MERCHANT»?" and creates a rule (CLAUDE.md §7).
+ */
+/** Render with key={tx.id} so state resets per transaction. */
+export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose: () => void }) {
+  const store = useFinance();
+  const toast = useToast();
+  const [categoryId, setCategoryId] = useState(tx.categoryId ?? "");
+  const [areaId, setAreaId] = useState(tx.areaId ?? "");
+  const [note, setNote] = useState(tx.note);
+  const [step, setStep] = useState<"edit" | "rule">("edit");
+
+  const account = store.accountById.get(tx.accountId);
+  const changed = (tx.categoryId ?? "") !== categoryId || (tx.areaId ?? "") !== areaId;
+
+  const save = () => {
+    store.updateTransaction(tx.id, { categoryId: categoryId || null, areaId: areaId || null, note: note.trim() });
+    if (changed && (categoryId || areaId)) setStep("rule");
+    else {
+      toast(t.toast.saved);
+      onClose();
+    }
+  };
+
+  const createRule = () => {
+    const n = store.createMerchantRule(tx.merchant, categoryId || null, areaId || null);
+    toast(t.toast.ruleCreated(n));
+    onClose();
+  };
+
+  if (step === "rule") {
+    const n = store.previewMerchantRule(tx.merchant, categoryId || null, areaId || null);
+    const cat = categoryId ? store.categoryById.get(categoryId) : null;
+    const area = areaId ? store.areaById.get(areaId) : null;
+    return (
+      <Sheet
+        open
+        onClose={() => {
+          toast(t.toast.saved);
+          onClose();
+        }}
+        title={t.applyAlways.title(tx.merchant)}
+        footer={
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              className="flex-1"
+              onClick={() => {
+                toast(t.toast.saved);
+                onClose();
+              }}
+            >
+              {t.applyAlways.no}
+            </Button>
+            <Button className="flex-1" onClick={createRule}>
+              {t.applyAlways.yes}
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex items-center gap-3 rounded-2xl bg-surface p-3">
+          <CategoryIcon category={cat} />
+          <div className="min-w-0">
+            <div className="font-medium">{categoryLabel(cat, store.categoryById)}</div>
+            <AreaChip area={area} />
+          </div>
+        </div>
+        <p className="mt-3 text-sm text-ink-2">{t.applyAlways.body(n)}</p>
+      </Sheet>
+    );
+  }
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={t.edit.title}
+      footer={
+        <Button className="w-full" onClick={save}>
+          {pt.common.save}
+        </Button>
+      }
+    >
+      <div className="rounded-2xl bg-surface p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-lg font-semibold">{tx.merchant}</div>
+            <div className="mt-0.5 text-xs break-words text-ink-2">{tx.descriptionRaw}</div>
+          </div>
+          <Money cents={tx.amountCents} className="text-lg font-semibold" />
+        </div>
+        <dl className="mt-3 grid grid-cols-2 gap-y-1 text-xs">
+          <dt className="text-ink-2">{t.edit.date}</dt>
+          <dd className="text-right">{formatShortDate(tx.bookedAt)}</dd>
+          <dt className="text-ink-2">{t.edit.account}</dt>
+          <dd className="text-right">{account ? `${account.bankName} · ${account.name}` : "—"}</dd>
+          <dt className="text-ink-2">{t.edit.source}</dt>
+          <dd className="text-right">{t.edit.sources[tx.categorisedBy ?? "none"]}</dd>
+        </dl>
+      </div>
+
+      <label htmlFor="edit-category" className="mt-4 mb-1.5 block text-sm font-medium">
+        {t.edit.category}
+      </label>
+      <CategorySelect id="edit-category" value={categoryId} onChange={setCategoryId} />
+
+      <div className="mt-4 mb-1.5 text-sm font-medium">{t.edit.area}</div>
+      <AreaPicker value={areaId} onChange={setAreaId} />
+
+      <label htmlFor="edit-note" className="mt-4 mb-1.5 block text-sm font-medium">
+        {t.edit.note}
+      </label>
+      <textarea
+        id="edit-note"
+        className="field min-h-20"
+        value={note}
+        placeholder={t.edit.notePlaceholder}
+        onChange={(e) => setNote(e.target.value)}
+      />
+    </Sheet>
+  );
+}
