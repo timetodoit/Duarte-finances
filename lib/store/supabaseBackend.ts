@@ -1,7 +1,7 @@
 "use client";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Account, Area, Category, CategoryRule, ImportBatch, Transaction } from "../types";
+import type { Account, Area, BankConnection, Category, CategoryRule, ImportBatch, Transaction } from "../types";
 import type { Backend, LoadedData } from "./backend";
 
 // Row <-> domain mapping. Money: numeric(12,2) in the DB, integer cents here.
@@ -68,6 +68,15 @@ const mapTx = (r: Row): Transaction => ({
   note: (r.note as string) ?? "",
 });
 
+const mapConnection = (r: Row): BankConnection => ({
+  id: r.id as string,
+  aspspName: (r.aspsp_name as string) ?? "",
+  status: r.status as BankConnection["status"],
+  validUntil: (r.valid_until as string) ?? null,
+  lastSyncedAt: (r.last_synced_at as string) ?? null,
+  lastError: (r.last_error as string) ?? null,
+});
+
 const mapBatch = (r: Row): ImportBatch => ({
   id: r.id as string,
   accountId: r.account_id as string,
@@ -108,12 +117,13 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
       const { data: auth } = await sb.auth.getUser();
       const member = check(await sb.from("members").select("household_id, display_name").eq("user_id", auth.user?.id ?? "").maybeSingle());
       householdId = (member.data?.household_id as string) ?? null;
-      const [accounts, categories, areas, rules, batches, transactions] = await Promise.all([
+      const [accounts, categories, areas, rules, batches, connections, transactions] = await Promise.all([
         sb.from("accounts").select("*").order("created_at").then(check),
         sb.from("categories").select("*").order("created_at").then(check),
         sb.from("areas").select("*").order("sort").then(check),
         sb.from("category_rules").select("*").then(check),
         sb.from("import_batches").select("*").order("created_at", { ascending: false }).limit(20).then(check),
+        sb.from("bank_connections").select("id, aspsp_name, status, valid_until, last_synced_at, last_error").order("created_at").then(check),
         allTransactions(),
       ]);
       return {
@@ -122,6 +132,7 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
         areas: (areas.data ?? []).map(mapArea),
         rules: (rules.data ?? []).map(mapRule),
         batches: (batches.data ?? []).map(mapBatch),
+        connections: (connections.data ?? []).map(mapConnection),
         transactions,
         memberName: (member.data?.display_name as string) ?? null,
       };

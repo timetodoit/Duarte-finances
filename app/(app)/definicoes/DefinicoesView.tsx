@@ -6,6 +6,7 @@ import { formatShortDate } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
 import { AreaChip, Button, Card, CategoryIcon, Money, PageHeader, SectionTitle, categoryLabel, useToast } from "@/components/ui";
 import { sortRules } from "@/lib/rules/engine";
+import { BankSection } from "@/components/BankSection";
 
 const t = pt.definicoes;
 
@@ -41,12 +42,21 @@ export function DefinicoesView() {
             ))}
             {store.accounts.length === 0 && <p className="py-3 text-sm text-ink-2">{t.noAccounts}</p>}
             <AddAccount />
-            <div className="flex items-center justify-between py-3 text-ink-2">
-              <span>{t.connectBank}</span>
-              <span className="rounded-full bg-surface-2 px-2 text-xs leading-5">v3</span>
-            </div>
+            {store.mode === "mock" && (
+              <div className="flex items-center justify-between py-3 text-ink-2">
+                <span>{t.connectBank}</span>
+                <span className="rounded-full bg-surface-2 px-2 text-xs leading-5">v3</span>
+              </div>
+            )}
           </div>
         </section>
+
+        {store.mode === "supabase" && (
+          <section>
+            <SectionTitle>{t.bankConnections}</SectionTitle>
+            <BankSection />
+          </section>
+        )}
 
         <section>
           <SectionTitle>

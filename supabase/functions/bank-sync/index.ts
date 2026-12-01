@@ -1,0 +1,441 @@
+// bank-sync — Enable Banking (PSD2, read-only) for Finanças da Casa.
+//
+// Actions (POST JSON { action, ... }):
+//   aspsps    list Portuguese banks                      (signed-in member, aal2)
+//   start     begin bank authorisation, returns { url }  (member)
+//   complete  finish it with { code, state }, first sync (member)
+//   sync      refresh balances + transactions             (member, or daily cron)
+//
+// The private key comes from the ENABLE_BANKING_PRIVATE_KEY secret; session
+// ids are kept in Vault (bank_store_session / bank_get_session).
+
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { extractMerchant } from "../_shared/normalize.ts";
+import { hashKey, sha256Hex } from "../_shared/hash.ts";
+import { evaluateRules, sortRules } from "../_shared/engine.ts";
+import type { CategoryRule } from "../_shared/types.ts";
+
+const EB_API = "https://api.enablebanking.com";
+const APP_ID = Deno.env.get("ENABLE_BANKING_APP_ID") ?? "3f9ce028-7318-4b8d-9f6e-ec823adabb4d";
+const REDIRECT_URL = Deno.env.get("ENABLE_BANKING_REDIRECT_URL") ?? "https://financas-casa-wheat-tau.vercel.app/api/bank/callback";
+const ALLOWED_ORIGINS = ["https://financas-casa-wheat-tau.vercel.app", "http://localhost:3000"];
+const INITIAL_DAYS = [365, 90]; // first sync: try a year, fall back to 90 days
+const OVERLAP_DAYS = 5; // re-read the last days to catch pending -> booked
+
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+// ---------- HTTP helpers ----------
+
+function cors(req: Request): Record<string, string> {
+  const origin = req.headers.get("origin") ?? "";
+  return {
+    "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0],
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    Vary: "Origin",
+  };
+}
+
+function json(req: Request, body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors(req), "Content-Type": "application/json" } });
+}
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+// ---------- Enable Banking JWT (RS256) ----------
+
+const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64urlJson = (o: unknown) => b64url(new TextEncoder().encode(JSON.stringify(o)));
+
+function derLength(n: number): number[] {
+  if (n < 0x80) return [n];
+  const bytes: number[] = [];
+  while (n > 0) {
+    bytes.unshift(n & 0xff);
+    n >>= 8;
+  }
+  return [0x80 | bytes.length, ...bytes];
+}
+
+/** Wrap a PKCS#1 RSA key ("BEGIN RSA PRIVATE KEY") as PKCS#8 for WebCrypto. */
+function pkcs1ToPkcs8(pkcs1: Uint8Array): Uint8Array {
+  const algId = [0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+  const version = [0x02, 0x01, 0x00];
+  const octet = [0x04, ...derLength(pkcs1.length), ...pkcs1];
+  const body = [...version, ...algId, ...octet];
+  return new Uint8Array([0x30, ...derLength(body.length), ...body]);
+}
+
+let keyPromise: Promise<CryptoKey> | null = null;
+function signingKey(): Promise<CryptoKey> {
+  keyPromise ??= (async () => {
+    const pem = (Deno.env.get("ENABLE_BANKING_PRIVATE_KEY") ?? "").replace(/\\n/g, "\n").trim();
+    if (!pem) throw new HttpError(500, "ENABLE_BANKING_PRIVATE_KEY não está configurada");
+    const isPkcs1 = pem.includes("BEGIN RSA PRIVATE KEY");
+    const b64 = pem.replace(/-----[^-]+-----/g, "").replace(/\s+/g, "");
+    const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const der = new Uint8Array(isPkcs1 ? pkcs1ToPkcs8(raw) : raw);
+    return crypto.subtle.importKey("pkcs8", der.buffer, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  })();
+  return keyPromise;
+}
+
+async function ebJwt(): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const head = b64urlJson({ typ: "JWT", alg: "RS256", kid: APP_ID });
+  const payload = b64urlJson({ iss: "enablebanking.com", aud: "api.enablebanking.com", iat: now, exp: now + 3600 });
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", await signingKey(), new TextEncoder().encode(`${head}.${payload}`));
+  return `${head}.${payload}.${b64url(new Uint8Array(sig))}`;
+}
+
+async function eb<T = any>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${EB_API}${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${await ebJwt()}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  if (!res.ok) throw new HttpError(res.status, `Enable Banking ${method} ${path.split("?")[0]} → ${res.status}: ${text.slice(0, 500)}`);
+  return text ? JSON.parse(text) : ({} as T);
+}
+
+// ---------- Caller ----------
+
+type Caller = { kind: "cron" } | { kind: "member"; userId: string; householdId: string };
+
+async function identify(req: Request): Promise<Caller> {
+  const cronHeader = req.headers.get("x-cron-secret");
+  if (cronHeader) {
+    const { data } = await admin.rpc("bank_cron_secret");
+    if (data && cronHeader === data) return { kind: "cron" };
+    throw new HttpError(401, "invalid cron secret");
+  }
+  const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!token) throw new HttpError(401, "missing token");
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user) throw new HttpError(401, "invalid session");
+  const claims = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+  if (claims.aal !== "aal2") throw new HttpError(403, "2FA required");
+  const { data: member } = await admin.from("members").select("household_id").eq("user_id", data.user.id).maybeSingle();
+  if (!member) throw new HttpError(403, "not a member");
+  return { kind: "member", userId: data.user.id, householdId: member.household_id };
+}
+
+// ---------- Mapping ----------
+
+function toCents(amount: string | number): number {
+  const s = String(amount).trim().replace(/^[+-]/, "");
+  const [int, frac = ""] = s.split(".");
+  return Number(int) * 100 + Number((frac + "00").slice(0, 2));
+}
+
+function isoDate(d: Date) {
+  return d.toISOString().slice(0, 10);
+}
+
+function daysAgo(n: number, from = new Date()) {
+  const d = new Date(from);
+  d.setUTCDate(d.getUTCDate() - n);
+  return isoDate(d);
+}
+
+interface EbTx {
+  entry_reference?: string | null;
+  transaction_id?: string | null;
+  booking_date?: string | null;
+  value_date?: string | null;
+  transaction_date?: string | null;
+  transaction_amount: { amount: string; currency: string };
+  credit_debit_indicator?: "CRDT" | "DBIT";
+  status?: string;
+  remittance_information?: string[] | null;
+  creditor?: { name?: string } | null;
+  debtor?: { name?: string } | null;
+  bank_transaction_code?: { description?: string } | null;
+  note?: string | null;
+}
+
+function describe(t: EbTx): string {
+  const remit = (t.remittance_information ?? []).join(" ").replace(/\s+/g, " ").trim();
+  const party = (t.credit_debit_indicator === "CRDT" ? t.debtor?.name : t.creditor?.name)?.trim();
+  return remit || party || t.bank_transaction_code?.description?.trim() || t.note?.trim() || "Movimento";
+}
+
+// ---------- Sync ----------
+
+interface AccountRow {
+  id: string;
+  household_id: string;
+  external_id: string;
+}
+
+async function syncAccount(acc: AccountRow, rules: CategoryRule[], initial: boolean) {
+  // Balance
+  try {
+    const { balances = [] } = await eb<{ balances: any[] }>("GET", `/accounts/${acc.external_id}/balances`);
+    const order = ["ITAV", "CLAV", "ITBD", "CLBD", "XPCD", "OTHR"];
+    const rank = (b: any) => {
+      const i = order.indexOf(b.balance_type);
+      return i < 0 ? order.length : i;
+    };
+    const pick = [...balances].sort((a, b) => rank(a) - rank(b))[0];
+    if (pick) {
+      const cents = toCents(pick.balance_amount.amount) * (String(pick.balance_amount.amount).trim().startsWith("-") ? -1 : 1);
+      await admin
+        .from("accounts")
+        .update({ balance: (cents / 100).toFixed(2), balance_at: pick.reference_date ?? isoDate(new Date()) })
+        .eq("id", acc.id);
+    }
+  } catch (e) {
+    console.error("balances failed", acc.id, (e as Error).message);
+  }
+
+  // Window
+  let dateFroms: string[];
+  if (initial) {
+    dateFroms = INITIAL_DAYS.map((d) => daysAgo(d));
+  } else {
+    const { data: last } = await admin
+      .from("transactions")
+      .select("booked_at")
+      .eq("account_id", acc.id)
+      .not("external_id", "is", null)
+      .order("booked_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    dateFroms = [last ? daysAgo(OVERLAP_DAYS, new Date(last.booked_at)) : daysAgo(INITIAL_DAYS[1])];
+  }
+
+  let raw: EbTx[] = [];
+  let lastError: Error | null = null;
+  for (const dateFrom of dateFroms) {
+    try {
+      raw = [];
+      let key: string | undefined;
+      do {
+        const q = new URLSearchParams({ date_from: dateFrom });
+        if (key) q.set("continuation_key", key);
+        const page = await eb<{ transactions: EbTx[]; continuation_key?: string }>("GET", `/accounts/${acc.external_id}/transactions?${q}`);
+        raw.push(...(page.transactions ?? []));
+        key = page.continuation_key ?? undefined;
+      } while (key);
+      lastError = null;
+      break;
+    } catch (e) {
+      lastError = e as Error;
+    }
+  }
+  if (lastError) throw lastError;
+
+  // Booked only; pending ones come back as booked within the overlap window.
+  const booked = raw.filter((t) => !t.status || t.status === "BOOK");
+  const rows = booked
+    .map((t) => {
+      const bookedAt = t.booking_date ?? t.value_date ?? t.transaction_date;
+      if (!bookedAt) return null;
+      const cents = toCents(t.transaction_amount.amount);
+      const negative = t.credit_debit_indicator ? t.credit_debit_indicator === "DBIT" : String(t.transaction_amount.amount).trim().startsWith("-");
+      return {
+        bookedAt,
+        amountCents: negative ? -cents : cents,
+        descriptionRaw: describe(t),
+        externalId: t.entry_reference ?? t.transaction_id ?? null,
+      };
+    })
+    .filter((r): r is NonNullable<typeof r> => r !== null);
+
+  // Skip what we already have (by external id, then by hash).
+  const ext = rows.map((r) => r.externalId).filter(Boolean) as string[];
+  const known = new Set<string>();
+  for (let i = 0; i < ext.length; i += 200) {
+    const { data } = await admin.from("transactions").select("external_id").eq("account_id", acc.id).in("external_id", ext.slice(i, i + 200));
+    (data ?? []).forEach((d) => known.add(d.external_id));
+  }
+  const seen = new Map<string, number>();
+  const sorted = sortRules(rules);
+  const fresh = [];
+  for (const r of rows) {
+    const base = hashKey({ accountId: acc.id, ...r });
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    if (r.externalId && known.has(r.externalId)) continue;
+    const merchant = extractMerchant(r.descriptionRaw);
+    const { categoryId, areaId } = evaluateRules(sorted, { merchant, descriptionRaw: r.descriptionRaw });
+    fresh.push({
+      household_id: acc.household_id,
+      account_id: acc.id,
+      booked_at: r.bookedAt,
+      amount: (r.amountCents / 100).toFixed(2),
+      description_raw: r.descriptionRaw,
+      merchant,
+      category_id: categoryId,
+      area_id: areaId,
+      categorised_by: categoryId ? "rule" : null,
+      external_id: r.externalId,
+      hash: await sha256Hex(hashKey({ accountId: acc.id, ...r }, n)),
+      note: "",
+    });
+  }
+
+  let inserted = 0;
+  if (fresh.length) {
+    const { data: batch } = await admin
+      .from("import_batches")
+      .insert({ household_id: acc.household_id, account_id: acc.id, source: "enable_banking", rows_total: rows.length, created_by: null })
+      .select("id")
+      .single();
+    for (let i = 0; i < fresh.length; i += 500) {
+      const chunk = fresh.slice(i, i + 500).map((t) => ({ ...t, import_batch_id: batch?.id ?? null }));
+      const { data, error } = await admin.from("transactions").upsert(chunk, { onConflict: "account_id,hash", ignoreDuplicates: true }).select("id");
+      if (error) throw new Error(`insert failed: ${error.message}`);
+      inserted += data?.length ?? 0;
+    }
+    if (batch) await admin.from("import_batches").update({ rows_new: inserted, rows_dup: rows.length - inserted }).eq("id", batch.id);
+  }
+  return { fetched: rows.length, inserted };
+}
+
+async function syncConnection(conn: { id: string; household_id: string }, initial: boolean) {
+  const { data: accounts } = await admin.from("accounts").select("id, household_id, external_id").eq("connection_id", conn.id).not("external_id", "is", null);
+  const { data: ruleRows } = await admin.from("category_rules").select("*").eq("household_id", conn.household_id);
+  const rules: CategoryRule[] = (ruleRows ?? []).map((r) => ({
+    id: r.id,
+    matchField: r.match_field,
+    matchType: r.match_type,
+    pattern: r.pattern,
+    categoryId: r.category_id,
+    areaId: r.area_id,
+    priority: r.priority,
+    source: r.source,
+    createdAt: r.created_at,
+  }));
+  let fetched = 0;
+  let inserted = 0;
+  try {
+    for (const acc of (accounts ?? []) as AccountRow[]) {
+      const r = await syncAccount(acc, rules, initial);
+      fetched += r.fetched;
+      inserted += r.inserted;
+    }
+    await admin.from("bank_connections").update({ last_synced_at: new Date().toISOString(), last_error: null, status: "active" }).eq("id", conn.id);
+  } catch (e) {
+    const err = e as HttpError;
+    const expired = err.status === 401 || /EXPIRED|expired|REVOKED/.test(err.message);
+    await admin.from("bank_connections").update({ last_error: err.message.slice(0, 1000), status: expired ? "expired" : "error" }).eq("id", conn.id);
+    throw e;
+  }
+  return { accounts: accounts?.length ?? 0, fetched, inserted };
+}
+
+// ---------- Actions ----------
+
+async function listAspsps() {
+  const { aspsps = [] } = await eb<{ aspsps: any[] }>("GET", "/aspsps?country=PT&psu_type=personal");
+  return aspsps.map((a) => ({ name: a.name, country: a.country, logo: a.logo ?? null, maxConsentDays: a.maximum_consent_validity ? Math.floor(a.maximum_consent_validity / 86400) : null }));
+}
+
+async function start(caller: Extract<Caller, { kind: "member" }>, aspspName: string) {
+  const banks = await listAspsps();
+  const bank = banks.find((b) => b.name === aspspName);
+  if (!bank) throw new HttpError(400, `banco desconhecido: ${aspspName}`);
+  const days = Math.min(180, bank.maxConsentDays ?? 90);
+  const state = crypto.randomUUID();
+  await admin.from("bank_auth_states").delete().lt("created_at", new Date(Date.now() - 3600_000).toISOString());
+  const { error } = await admin.from("bank_auth_states").insert({ state, household_id: caller.householdId, user_id: caller.userId, aspsp_name: bank.name, aspsp_country: bank.country });
+  if (error) throw new Error(error.message);
+  const auth = await eb<{ url: string }>("POST", "/auth", {
+    access: { valid_until: new Date(Date.now() + days * 86400_000).toISOString() },
+    aspsp: { name: bank.name, country: bank.country },
+    state,
+    redirect_url: REDIRECT_URL,
+    psu_type: "personal",
+  });
+  return { url: auth.url };
+}
+
+async function complete(caller: Extract<Caller, { kind: "member" }>, code: string, state: string) {
+  const { data: pending } = await admin.from("bank_auth_states").select("*").eq("state", state).maybeSingle();
+  if (!pending || pending.household_id !== caller.householdId) throw new HttpError(400, "pedido de autorização desconhecido ou expirado");
+  await admin.from("bank_auth_states").delete().eq("state", state);
+
+  const session = await eb<any>("POST", "/sessions", { code });
+  const { data: connId, error } = await admin.rpc("bank_store_session", {
+    p_household: caller.householdId,
+    p_user: caller.userId,
+    p_aspsp: session.aspsp?.name ?? pending.aspsp_name,
+    p_session_id: session.session_id,
+    p_valid_until: session.access?.valid_until ?? null,
+  });
+  if (error) throw new Error(error.message);
+
+  for (const a of session.accounts ?? []) {
+    const uid: string = typeof a === "string" ? a : a.uid;
+    const info = typeof a === "string" ? await eb<any>("GET", `/accounts/${uid}/details`).catch(() => ({})) : a;
+    const iban: string = info.account_id?.iban ?? "";
+    const last4 = iban.replace(/\s/g, "").slice(-4);
+    const name = info.name || info.product || info.details || "Conta";
+    const type = /poupan|saving/i.test(`${info.name} ${info.product} ${info.cash_account_type}`) ? "savings" : info.cash_account_type === "CARD" ? "card" : "checking";
+    // Re-use an account created by hand with the same last 4 digits.
+    const { data: manual } = /^\d{4}$/.test(last4)
+      ? await admin.from("accounts").select("id").eq("household_id", caller.householdId).eq("iban_last4", last4).is("external_id", null).maybeSingle()
+      : { data: null };
+    const row = {
+      household_id: caller.householdId,
+      connection_id: connId,
+      external_id: uid,
+      name,
+      bank_name: session.aspsp?.name ?? pending.aspsp_name,
+      iban_last4: /^\d{4}$/.test(last4) ? last4 : null,
+      type,
+      currency: info.currency ?? "EUR",
+    };
+    if (manual) await admin.from("accounts").update(row).eq("id", manual.id);
+    else {
+      const { error: accErr } = await admin.from("accounts").upsert(row, { onConflict: "household_id,external_id" });
+      if (accErr) throw new Error(accErr.message);
+    }
+  }
+  const result = await syncConnection({ id: connId, household_id: caller.householdId }, true);
+  return { connectionId: connId, ...result };
+}
+
+async function sync(caller: Caller) {
+  let q = admin.from("bank_connections").select("id, household_id").eq("provider", "enable_banking").in("status", ["active", "error"]);
+  if (caller.kind === "member") q = q.eq("household_id", caller.householdId);
+  const { data: conns } = await q;
+  const results = [];
+  for (const c of conns ?? []) {
+    try {
+      results.push({ id: c.id, ok: true, ...(await syncConnection(c, false)) });
+    } catch (e) {
+      results.push({ id: c.id, ok: false, error: (e as Error).message });
+    }
+  }
+  return { connections: results };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors(req) });
+  if (req.method !== "POST") return json(req, { error: "method not allowed" }, 405);
+  try {
+    const caller = await identify(req);
+    const body = await req.json().catch(() => ({}));
+    const action = body.action as string;
+    if (action === "sync") return json(req, await sync(caller));
+    if (caller.kind !== "member") throw new HttpError(403, "forbidden");
+    if (action === "aspsps") return json(req, { aspsps: await listAspsps() });
+    if (action === "start") return json(req, await start(caller, String(body.aspsp ?? "")));
+    if (action === "complete") return json(req, await complete(caller, String(body.code ?? ""), String(body.state ?? "")));
+    throw new HttpError(400, `unknown action: ${action}`);
+  } catch (e) {
+    const err = e as HttpError;
+    console.error("bank-sync error", err.message);
+    return json(req, { error: err.message }, err.status && err.status >= 400 && err.status < 600 ? err.status : 500);
+  }
+});

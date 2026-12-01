@@ -43,6 +43,8 @@ export interface FinanceStore extends State {
   addAccount(a: Pick<Account, "name" | "bankName" | "ibanLast4" | "type">): void;
   reset(): Promise<void>;
   signOut(): Promise<void>;
+  /** Re-read everything from the backend (after a bank sync). */
+  reload(): Promise<void>;
   dismissSyncError(): void;
 }
 
@@ -50,7 +52,7 @@ const Ctx = createContext<FinanceStore | null>(null);
 
 async function freshMockState(): Promise<State> {
   const { accounts, transactions } = await buildMockData();
-  return { accounts, transactions, rules: SEED_RULES, batches: [], categories: CATEGORIES, areas: AREAS, memberName: null };
+  return { accounts, transactions, rules: SEED_RULES, batches: [], connections: [], categories: CATEGORIES, areas: AREAS, memberName: null };
 }
 
 const mockBackend: Backend = {
@@ -58,7 +60,7 @@ const mockBackend: Backend = {
   async load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, ...JSON.parse(raw) };
+      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, connections: [], ...JSON.parse(raw) };
     } catch {
       // storage blocked or corrupt: fall back to fresh test data
     }
@@ -249,6 +251,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     if (backend.kind === "mock") setState(await freshMockState());
   }, [backend]);
 
+  const reload = useCallback(async () => {
+    setState(await backend.load());
+  }, [backend]);
+
   const signOut = useCallback(async () => {
     await backend.signOut();
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload clears in-memory state
@@ -256,7 +262,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [backend]);
 
   const value = useMemo<FinanceStore>(() => {
-    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], categories: [], areas: [], memberName: null };
+    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], connections: [], categories: [], areas: [], memberName: null };
     return {
       ...s,
       ready: state !== null,
@@ -275,9 +281,10 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       addAccount,
       reset,
       signOut,
+      reload,
       dismissSyncError: () => setSyncError(null),
     };
-  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, reset, signOut]);
+  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, reset, signOut, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

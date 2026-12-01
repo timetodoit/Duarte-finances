@@ -1,4 +1,4 @@
-import type { Account, Area, Category, CategoryRule, ImportBatch, Transaction } from "../types";
+import type { Account, Area, BankConnection, Category, CategoryRule, ImportBatch, Transaction } from "../types";
 
 // Where the data lives. The provider keeps state in memory and updates it
 // optimistically; a backend loads it and persists each change.
@@ -12,6 +12,7 @@ export interface LoadedData {
   rules: CategoryRule[];
   transactions: Transaction[];
   batches: ImportBatch[];
+  connections: BankConnection[];
   memberName: string | null;
 }
 
