@@ -1,0 +1,33 @@
+import type { Account, Area, Category, CategoryRule, ImportBatch, Transaction } from "../types";
+
+// Where the data lives. The provider keeps state in memory and updates it
+// optimistically; a backend loads it and persists each change.
+// - mock: test data in this device's localStorage (no Supabase keys)
+// - supabase: the real database, behind RLS + 2FA
+
+export interface LoadedData {
+  accounts: Account[];
+  categories: Category[];
+  areas: Area[];
+  rules: CategoryRule[];
+  transactions: Transaction[];
+  batches: ImportBatch[];
+  memberName: string | null;
+}
+
+export interface Backend {
+  kind: "mock" | "supabase";
+  load(): Promise<LoadedData>;
+  updateTransaction(tx: Transaction): Promise<void>;
+  /** Persist category/area/categorisedBy for transactions changed by rules. */
+  updateClassification(txs: Transaction[]): Promise<void>;
+  insertRule(rule: CategoryRule): Promise<void>;
+  deleteRule(id: string): Promise<void>;
+  insertImport(batch: ImportBatch, txs: Transaction[], account: Account | null): Promise<void>;
+  upsertAccount(account: Account): Promise<void>;
+  signOut(): Promise<void>;
+}
+
+export function newId(): string {
+  return globalThis.crypto.randomUUID();
+}

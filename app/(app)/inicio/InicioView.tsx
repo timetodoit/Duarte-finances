@@ -50,7 +50,10 @@ export function InicioView() {
 
   return (
     <>
-      <PageHeader title={pt.app.name} action={<span className="rounded-full bg-surface-2 px-2.5 py-1 text-[11px] text-ink-2">{pt.app.prototypeBadge}</span>} />
+      <PageHeader
+        title={pt.app.name}
+        action={store.mode === "mock" ? <span className="rounded-full bg-surface-2 px-2.5 py-1 text-[11px] text-ink-2">{pt.app.prototypeBadge}</span> : undefined}
+      />
       <div className="space-y-4 px-4">
         <Card>
           <div className="text-sm text-ink-2">{t.monthSoFar(formatMonth(month))}</div>
@@ -89,6 +92,7 @@ export function InicioView() {
           )}
         </Card>
 
+        {recent.length > 0 && (
         <section>
           <SectionTitle action={<Link href="/movimentos" className="text-sm font-medium text-accent">{pt.common.seeAll}</Link>}>
             {t.recent}
@@ -99,6 +103,7 @@ export function InicioView() {
             ))}
           </div>
         </section>
+        )}
 
         <Card className="flex items-center justify-between gap-3">
           <div className="min-w-0">

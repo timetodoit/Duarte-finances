@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useFinance } from "@/lib/store/store";
 import { formatShortDate } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
@@ -29,7 +30,7 @@ export function DefinicoesView() {
                     {a.bankName} · {a.name} <span className="text-ink-2">··{a.ibanLast4}</span>
                   </div>
                   <div className="text-xs text-ink-2">
-                    {t.via[a.provider]} · {formatShortDate(a.balanceAt)}
+                    {t.via[a.provider]}{a.balanceAt ? ` · ${formatShortDate(a.balanceAt)}` : ""}
                   </div>
                 </div>
                 <div className="text-right">
@@ -38,6 +39,8 @@ export function DefinicoesView() {
                 </div>
               </div>
             ))}
+            {store.accounts.length === 0 && <p className="py-3 text-sm text-ink-2">{t.noAccounts}</p>}
+            <AddAccount />
             <div className="flex items-center justify-between py-3 text-ink-2">
               <span>{t.connectBank}</span>
               <span className="rounded-full bg-surface-2 px-2 text-xs leading-5">v3</span>
@@ -83,14 +86,14 @@ export function DefinicoesView() {
           </div>
         </section>
 
-        <section>
-          <SectionTitle>{t.members}</SectionTitle>
-          <div className="flex items-center justify-between rounded-2xl bg-surface p-3 text-ink-2">
-            <span>Duarte · …</span>
-            <span className="rounded-full bg-surface-2 px-2 text-xs leading-5">auth</span>
-          </div>
-        </section>
-
+        {store.mode === "supabase" ? (
+          <Card>
+            <p className="text-sm text-ink-2">{t.signedInAs(store.memberName ?? "—")}</p>
+            <Button variant="secondary" className="mt-3" onClick={() => store.signOut()}>
+              {pt.login.signOut}
+            </Button>
+          </Card>
+        ) : (
         <Card>
           <h2 className="font-semibold">{t.demo}</h2>
           <p className="mt-1 text-sm text-ink-2">{t.demoBody}</p>
@@ -106,6 +109,7 @@ export function DefinicoesView() {
             {t.reset}
           </Button>
         </Card>
+        )}
       </div>
     </>
   );
@@ -139,5 +143,60 @@ function RuleList({ rules, onDelete }: { rules: ReturnType<typeof sortRules>; on
         );
       })}
     </ul>
+  );
+}
+
+function AddAccount() {
+  const store = useFinance();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [bank, setBank] = useState("Santander");
+  const [last4, setLast4] = useState("");
+  const [type, setType] = useState<"checking" | "savings">("checking");
+  if (!open)
+    return (
+      <button className="w-full py-3 text-left text-sm font-semibold text-accent" onClick={() => setOpen(true)}>
+        + {t.addAccount}
+      </button>
+    );
+  const valid = name.trim() && (!last4 || /^[0-9]{4}$/.test(last4));
+  return (
+    <form
+      className="space-y-3 py-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!valid) return;
+        store.addAccount({ name: name.trim(), bankName: bank.trim(), ibanLast4: last4, type });
+        setOpen(false);
+        setName("");
+        setLast4("");
+      }}
+    >
+      <div>
+        <label htmlFor="acc-name" className="mb-1 block text-sm font-medium">{t.accountName}</label>
+        <input id="acc-name" className="field" required placeholder={t.accountNamePlaceholder} value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="acc-bank" className="mb-1 block text-sm font-medium">{t.accountBank}</label>
+          <input id="acc-bank" className="field" value={bank} onChange={(e) => setBank(e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="acc-last4" className="mb-1 block text-sm font-medium">{t.accountLast4}</label>
+          <input id="acc-last4" className="field" inputMode="numeric" maxLength={4} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ""))} />
+        </div>
+      </div>
+      <div>
+        <label htmlFor="acc-type" className="mb-1 block text-sm font-medium">{t.accountType}</label>
+        <select id="acc-type" className="field" value={type} onChange={(e) => setType(e.target.value as "checking" | "savings")}>
+          <option value="checking">{t.accountTypes.checking}</option>
+          <option value="savings">{t.accountTypes.savings}</option>
+        </select>
+      </div>
+      <div className="flex gap-2">
+        <Button type="button" variant="secondary" className="flex-1" onClick={() => setOpen(false)}>{pt.common.cancel}</Button>
+        <Button type="submit" className="flex-1" disabled={!valid}>{pt.common.save}</Button>
+      </div>
+    </form>
   );
 }

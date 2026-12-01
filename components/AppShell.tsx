@@ -49,8 +49,34 @@ function BottomNav() {
 }
 
 function Gate({ children }: { children: React.ReactNode }) {
-  const { ready } = useFinance();
-  return ready ? <>{children}</> : <Loading />;
+  const { ready, loadError, syncError, dismissSyncError } = useFinance();
+  if (loadError)
+    return (
+      <div role="alert" className="m-4 rounded-2xl bg-surface p-4">
+        <p className="font-medium">{pt.app.loadError}</p>
+        <p className="mt-1 text-xs break-words text-ink-2">{loadError}</p>
+        <button className="mt-3 text-sm font-semibold text-accent" onClick={() => window.location.reload()}>
+          {pt.app.retry}
+        </button>
+      </div>
+    );
+  if (!ready) return <Loading />;
+  return (
+    <>
+      {syncError && (
+        <div role="alert" className="sticky top-0 z-40 m-2 flex items-start gap-3 rounded-xl bg-ink p-3 text-sm text-bg">
+          <span className="flex-1">{pt.app.syncError}</span>
+          <button className="font-semibold" onClick={() => window.location.reload()}>
+            {pt.app.retry}
+          </button>
+          <button aria-label={pt.common.close} onClick={dismissSyncError}>
+            ✕
+          </button>
+        </div>
+      )}
+      {children}
+    </>
+  );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {

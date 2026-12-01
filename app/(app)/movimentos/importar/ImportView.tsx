@@ -67,7 +67,14 @@ export function ImportView() {
     <>
       <PageHeader title={t.title} back="/movimentos" />
       <div className="space-y-4 px-4">
-        {phase.kind === "pick" || phase.kind === "fatal" ? (
+        {store.accounts.length === 0 ? (
+          <Card>
+            <p className="text-sm">{t.noAccounts}</p>
+            <Link href="/definicoes" className="mt-3 inline-block text-sm font-semibold text-accent">
+              {t.goToSettings} →
+            </Link>
+          </Card>
+        ) : phase.kind === "pick" || phase.kind === "fatal" ? (
           <Card className="space-y-4">
             <p className="text-sm text-ink-2">{t.intro}</p>
             <div>
@@ -86,9 +93,11 @@ export function ImportView() {
             <Button className="w-full" disabled={busy} onClick={() => fileInput.current?.click()}>
               {busy ? pt.app.loading : t.choose}
             </Button>
-            <button className="w-full text-center text-sm font-medium text-accent" onClick={useSample} disabled={busy}>
-              {t.sample}
-            </button>
+            {store.mode === "mock" && (
+              <button className="w-full text-center text-sm font-medium text-accent" onClick={useSample} disabled={busy}>
+                {t.sample}
+              </button>
+            )}
             {phase.kind === "fatal" && (
               <p role="alert" className="rounded-xl bg-surface-2 p-3 text-sm">
                 <strong>{phase.fileName}</strong>: {phase.message}

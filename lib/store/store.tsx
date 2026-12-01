@@ -8,29 +8,28 @@ import { applyRules, sortRules, evaluateRules } from "../rules/engine";
 import { extractMerchant } from "../import/normalize";
 import { hashRows } from "../import/hash";
 import type { ParsedRow } from "../import/csv";
+import { supabaseBrowser, supabaseEnabled } from "../supabase/client";
+import { type Backend, type LoadedData, newId } from "./backend";
+import { supabaseBackend } from "./supabaseBackend";
 
-// Prototype data layer: state lives in this device's localStorage, seeded with
-// test data. The action surface below is what the Supabase implementation
-// will provide (same names, async, behind RLS).
+// App state, kept in memory and updated optimistically. Each change is then
+// persisted by the backend: Supabase when configured, otherwise this device's
+// localStorage with test data (prototype mode).
 
 const STORAGE_KEY = "financas:proto:v1";
 
-interface PersistedState {
-  accounts: Account[];
-  transactions: Transaction[];
-  rules: CategoryRule[];
-  batches: ImportBatch[];
-}
+type State = LoadedData;
 
 export interface ImportPreviewRow extends ParsedRow {
   hash: string;
   isDuplicate: boolean;
 }
 
-export interface FinanceStore extends PersistedState {
+export interface FinanceStore extends State {
   ready: boolean;
-  categories: Category[];
-  areas: Area[];
+  mode: Backend["kind"];
+  loadError: string | null;
+  syncError: string | null;
   categoryById: Map<string, Category>;
   areaById: Map<string, Area>;
   accountById: Map<string, Account>;
@@ -41,23 +40,43 @@ export interface FinanceStore extends PersistedState {
   deleteRule(id: string): void;
   previewImport(accountId: string, rows: ParsedRow[]): Promise<ImportPreviewRow[]>;
   commitImport(accountId: string, fileName: string, rows: ImportPreviewRow[], errorCount: number): ImportBatch & { categorised: number };
+  addAccount(a: Pick<Account, "name" | "bankName" | "ibanLast4" | "type">): void;
   reset(): Promise<void>;
+  signOut(): Promise<void>;
+  dismissSyncError(): void;
 }
 
 const Ctx = createContext<FinanceStore | null>(null);
 
-async function freshState(): Promise<PersistedState> {
+async function freshMockState(): Promise<State> {
   const { accounts, transactions } = await buildMockData();
-  return { accounts, transactions, rules: SEED_RULES, batches: [] };
+  return { accounts, transactions, rules: SEED_RULES, batches: [], categories: CATEGORIES, areas: AREAS, memberName: null };
 }
 
-function uid(prefix: string) {
-  return `${prefix}-${globalThis.crypto.randomUUID()}`;
-}
+const mockBackend: Backend = {
+  kind: "mock",
+  async load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, ...JSON.parse(raw) };
+    } catch {
+      // storage blocked or corrupt: fall back to fresh test data
+    }
+    return freshMockState();
+  },
+  // The whole state is saved to localStorage by the provider.
+  async updateTransaction() {},
+  async updateClassification() {},
+  async insertRule() {},
+  async deleteRule() {},
+  async insertImport() {},
+  async upsertAccount() {},
+  async signOut() {},
+};
 
 function merchantRule(merchant: string, categoryId: string | null, areaId: string | null): CategoryRule {
   return {
-    id: uid("rule"),
+    id: newId(),
     matchField: "merchant",
     matchType: "contains",
     pattern: merchant,
@@ -69,55 +88,53 @@ function merchantRule(merchant: string, categoryId: string | null, areaId: strin
   };
 }
 
+const byDateDesc = (a: Transaction, b: Transaction) => b.bookedAt.localeCompare(a.bookedAt) || a.id.localeCompare(b.id);
+
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<PersistedState | null>(null);
+  const backend = useMemo<Backend>(() => (supabaseEnabled ? supabaseBackend(supabaseBrowser()) : mockBackend), []);
+  const [state, setState] = useState<State | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const loaded = useRef(false);
 
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
-    (async () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          setState(JSON.parse(raw));
-          return;
-        }
-      } catch {
-        // storage blocked or corrupt: fall back to fresh test data
-      }
-      setState(await freshState());
-    })();
-  }, []);
+    backend.load().then(setState, (e: Error) => setLoadError(e.message));
+  }, [backend]);
 
+  // Prototype mode: persist the whole snapshot on this device.
   useEffect(() => {
-    if (!state) return;
+    if (!state || backend.kind !== "mock") return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const { accounts, transactions, rules, batches } = state;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ accounts, transactions, rules, batches }));
     } catch {
       // private mode / quota: keep working in memory
     }
-  }, [state]);
+  }, [state, backend]);
 
-  const updateTransaction = useCallback<FinanceStore["updateTransaction"]>((id, patch) => {
-    setState((s) => {
-      if (!s) return s;
-      return {
-        ...s,
-        transactions: s.transactions.map((t) => {
-          if (t.id !== id) return t;
-          const changed = t.categoryId !== patch.categoryId || t.areaId !== patch.areaId;
-          return { ...t, ...patch, categorisedBy: changed ? "user" : t.categorisedBy };
-        }),
-      };
-    });
+  const persist = useCallback((p: Promise<void>) => {
+    p.catch((e: Error) => setSyncError(e.message));
   }, []);
+
+  const updateTransaction = useCallback<FinanceStore["updateTransaction"]>(
+    (id, patch) => {
+      if (!state) return;
+      const tx = state.transactions.find((t) => t.id === id);
+      if (!tx) return;
+      const changed = tx.categoryId !== patch.categoryId || tx.areaId !== patch.areaId;
+      const next: Transaction = { ...tx, ...patch, categorisedBy: changed ? "user" : tx.categorisedBy };
+      setState({ ...state, transactions: state.transactions.map((t) => (t.id === id ? next : t)) });
+      persist(backend.updateTransaction(next));
+    },
+    [state, backend, persist],
+  );
 
   const previewMerchantRule = useCallback<FinanceStore["previewMerchantRule"]>(
     (merchant, categoryId, areaId) => {
       if (!state) return 0;
-      const rules = [...state.rules, merchantRule(merchant, categoryId, areaId)];
-      const next = applyRules(state.transactions, rules);
+      const next = applyRules(state.transactions, [...state.rules, merchantRule(merchant, categoryId, areaId)]);
       return next.filter((t, i) => t !== state.transactions[i]).length;
     },
     [state],
@@ -129,20 +146,25 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const rule = merchantRule(merchant, categoryId, areaId);
       const rules = [...state.rules, rule];
       const transactions = applyRules(state.transactions, rules);
-      const changed = transactions.filter((t, i) => t !== state.transactions[i]).length;
+      const changed = transactions.filter((t, i) => t !== state.transactions[i]);
       setState({ ...state, rules, transactions });
-      return changed;
+      persist(backend.insertRule(rule).then(() => backend.updateClassification(changed)));
+      return changed.length;
     },
-    [state],
+    [state, backend, persist],
   );
 
-  const deleteRule = useCallback<FinanceStore["deleteRule"]>((id) => {
-    setState((s) => {
-      if (!s) return s;
-      const rules = s.rules.filter((r) => r.id !== id);
-      return { ...s, rules, transactions: applyRules(s.transactions, rules) };
-    });
-  }, []);
+  const deleteRule = useCallback<FinanceStore["deleteRule"]>(
+    (id) => {
+      if (!state) return;
+      const rules = state.rules.filter((r) => r.id !== id);
+      const transactions = applyRules(state.transactions, rules);
+      const changed = transactions.filter((t, i) => t !== state.transactions[i]);
+      setState({ ...state, rules, transactions });
+      persist(backend.deleteRule(id).then(() => backend.updateClassification(changed)));
+    },
+    [state, backend, persist],
+  );
 
   const previewImport = useCallback<FinanceStore["previewImport"]>(
     async (accountId, rows) => {
@@ -156,7 +178,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   const commitImport = useCallback<FinanceStore["commitImport"]>(
     (accountId, fileName, rows, errorCount) => {
       const batch: ImportBatch = {
-        id: uid("batch"),
+        id: newId(),
         accountId,
         source: "csv",
         fileName,
@@ -179,7 +201,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         const merchant = extractMerchant(r.descriptionRaw);
         const { categoryId, areaId } = evaluateRules(sorted, { merchant, descriptionRaw: r.descriptionRaw });
         added.push({
-          id: `tx-${r.hash.slice(0, 16)}`,
+          id: newId(),
           accountId,
           bookedAt: r.bookedAt,
           amountCents: r.amountCents,
@@ -195,36 +217,54 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         });
       }
       batch.rowsNew = added.length;
-      // Balance: take the latest balance the file reports, if any.
-      const withBalance = rows.filter((r) => r.balanceCents !== null).sort((a, b) => b.bookedAt.localeCompare(a.bookedAt) || a.line - b.line);
-      const latest = withBalance[0];
-      const accounts = state.accounts.map((a) =>
-        a.id === accountId && latest && latest.bookedAt >= a.balanceAt
-          ? { ...a, balanceCents: latest.balanceCents!, balanceAt: latest.bookedAt }
-          : a,
-      );
-      const transactions = [...added, ...state.transactions].sort(
-        (a, b) => b.bookedAt.localeCompare(a.bookedAt) || a.id.localeCompare(b.id),
-      );
+      // Balance: take the latest balance the file reports, if newer than what we have.
+      const latest = rows
+        .filter((r) => r.balanceCents !== null)
+        .sort((a, b) => b.bookedAt.localeCompare(a.bookedAt) || a.line - b.line)[0];
+      let updatedAccount: Account | null = null;
+      const accounts = state.accounts.map((a) => {
+        if (a.id !== accountId || !latest || (a.balanceAt && latest.bookedAt < a.balanceAt)) return a;
+        updatedAccount = { ...a, balanceCents: latest.balanceCents!, balanceAt: latest.bookedAt };
+        return updatedAccount;
+      });
+      const transactions = [...added, ...state.transactions].sort(byDateDesc);
       setState({ ...state, accounts, transactions, batches: [batch, ...state.batches] });
+      persist(backend.insertImport(batch, added, updatedAccount));
       return { ...batch, categorised: added.filter((t) => t.categoryId).length };
     },
-    [state],
+    [state, backend, persist],
+  );
+
+  const addAccount = useCallback<FinanceStore["addAccount"]>(
+    (a) => {
+      if (!state) return;
+      const account: Account = { ...a, id: newId(), currency: "EUR", balanceCents: 0, balanceAt: "", provider: "csv" };
+      setState({ ...state, accounts: [...state.accounts, account] });
+      persist(backend.upsertAccount(account));
+    },
+    [state, backend, persist],
   );
 
   const reset = useCallback(async () => {
-    setState(await freshState());
-  }, []);
+    if (backend.kind === "mock") setState(await freshMockState());
+  }, [backend]);
+
+  const signOut = useCallback(async () => {
+    await backend.signOut();
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload clears in-memory state
+    window.location.href = "/login";
+  }, [backend]);
 
   const value = useMemo<FinanceStore>(() => {
-    const s = state ?? { accounts: [], transactions: [], rules: [], batches: [] };
+    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], categories: [], areas: [], memberName: null };
     return {
       ...s,
       ready: state !== null,
-      categories: CATEGORIES,
-      areas: AREAS,
-      categoryById: new Map(CATEGORIES.map((c) => [c.id, c])),
-      areaById: new Map(AREAS.map((a) => [a.id, a])),
+      mode: backend.kind,
+      loadError,
+      syncError,
+      categoryById: new Map(s.categories.map((c) => [c.id, c])),
+      areaById: new Map(s.areas.map((a) => [a.id, a])),
       accountById: new Map(s.accounts.map((a) => [a.id, a])),
       updateTransaction,
       previewMerchantRule,
@@ -232,9 +272,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       deleteRule,
       previewImport,
       commitImport,
+      addAccount,
       reset,
+      signOut,
+      dismissSyncError: () => setSyncError(null),
     };
-  }, [state, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, reset]);
+  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, reset, signOut]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

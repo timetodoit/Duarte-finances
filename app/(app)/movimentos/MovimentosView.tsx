@@ -95,7 +95,7 @@ export function MovimentosView() {
 
       <div className="px-4">
         {items.length === 0 ? (
-          <p className="py-16 text-center text-ink-2">{t.empty}</p>
+          <p className="py-16 text-center text-ink-2">{store.transactions.length === 0 ? t.emptyAll : t.empty}</p>
         ) : (
           <TransactionList items={items} onSelect={(tx: Transaction) => setSelectedId(tx.id)} />
         )}
