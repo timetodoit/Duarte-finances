@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { supabaseBrowser, supabaseEnabled } from "@/lib/supabase/client";
+import { supabaseOtpClient } from "@/lib/supabase/otp";
 import { pt } from "@/lib/i18n/pt";
 import { Button } from "@/components/ui";
 
 const t = pt.login;
 
-// Sign-in by email code (OTP). The code works in any browser or device,
-// unlike the link, which needs the same browser that asked for it — and on
-// iPhone the link opens in Safari, not in the installed app.
+// Sign-in by email. The link works in any browser (implicit flow, see
+// lib/supabase/otp.ts). The 6-digit code field works once the email
+// template shows {{ .Token }} (needs custom SMTP on Supabase).
 
 export function LoginForm() {
   const params = useSearchParams();
@@ -26,7 +27,7 @@ export function LoginForm() {
     if (!supabaseEnabled) return;
     setState("sending");
     setError(null);
-    const { error } = await supabaseBrowser().auth.signInWithOtp({
+    const { error } = await supabaseOtpClient().auth.signInWithOtp({
       email: email.trim().toLowerCase(),
       options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
     });
