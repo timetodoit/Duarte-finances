@@ -245,7 +245,7 @@ Navegação mobile: barra inferior com Início, Movimentos, Resumo, Orçamentos,
 
 ## 13. Decisões em aberto
 
-- [ ] Enable Banking: confirmar que suporta o **Santander Totta** e o plano para uso pessoal (custo, limite de contas).
+- [x] Enable Banking: modo **restricted** (grátis, só contas próprias ligadas no Control Panel), suporta o Santander Totta. App "Finanças da Casa", ambiente PRODUCTION, Application ID `3f9ce028-7318-4b8d-9f6e-ec823adabb4d`, redirect `https://financas-casa-wheat-tau.vercel.app/api/bank/callback`. A chave privada (`.pem`) fica com o Duarte, nunca no repositório.
 - [ ] Banco da mulher: qual é, e se é suportado.
 - [ ] Formato exato do CSV do NetBanco (precisa de um ficheiro real).
 - [ ] Acesso do Claude: (a) conector com escrita + `set local role` por convenção, ou (b) conector em modo só de leitura e os insights escritos por outra via.
