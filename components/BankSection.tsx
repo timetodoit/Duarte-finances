@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useFinance } from "@/lib/store/store";
-import { listBanks, startBankAuth, syncBanks, type Aspsp } from "@/lib/supabase/bank";
+import { listBanks, removeBankConnection, startBankAuth, syncBanks, type Aspsp } from "@/lib/supabase/bank";
 import { formatShortDate } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
 import { normalizeText } from "@/lib/import/normalize";
@@ -20,8 +20,23 @@ export function BankSection() {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
 
   if (store.mode !== "supabase") return null;
+
+  async function remove(id: string, bank: string) {
+    if (!window.confirm(t.removeConfirm(bank))) return;
+    setRemoving(id);
+    try {
+      await removeBankConnection(id);
+      await store.reload();
+      toast(t.removed);
+    } catch (e) {
+      toast(`${t.error}: ${(e as Error).message.slice(0, 120)}`);
+    } finally {
+      setRemoving(null);
+    }
+  }
 
   async function syncNow() {
     setSyncing(true);
@@ -53,11 +68,16 @@ export function BankSection() {
           <p className="mt-1 text-xs text-ink-2">{c.lastSyncedAt ? t.lastSync(formatDateTime(c.lastSyncedAt)) : t.neverSynced}</p>
           {c.validUntil && <p className="text-xs text-ink-2">{t.validUntil(formatShortDate(c.validUntil.slice(0, 10)))}</p>}
           {c.lastError && <p className="mt-1 text-xs break-words text-warn">{c.lastError.slice(0, 200)}</p>}
-          {(c.status === "expired" || c.status === "revoked") && (
-            <button className="mt-2 text-sm font-semibold text-accent" onClick={() => setOpen(true)}>
-              {t.renew}
+          <div className="mt-2 flex gap-4 text-sm">
+            {(c.status === "expired" || c.status === "revoked") && (
+              <button className="font-semibold text-accent" onClick={() => setOpen(true)}>
+                {t.renew}
+              </button>
+            )}
+            <button className="text-ink-2 disabled:opacity-50" disabled={removing === c.id} onClick={() => remove(c.id, c.aspspName)}>
+              {t.remove}
             </button>
-          )}
+          </div>
         </div>
       ))}
       <div className="flex gap-2">

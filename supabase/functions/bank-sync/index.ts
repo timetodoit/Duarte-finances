@@ -5,6 +5,8 @@
 //   start     begin bank authorisation, returns { url }  (member)
 //   complete  finish it with { code, state }, first sync (member)
 //   sync      refresh balances + transactions             (member, or daily cron)
+//   remove    delete a connection { connectionId }        (member)
+//   recategorise  recompute merchant + rules for movements not set by hand (member or cron)
 //
 // The private key comes from the ENABLE_BANKING_PRIVATE_KEY secret; session
 // ids are kept in Vault (bank_store_session / bank_get_session).
@@ -12,7 +14,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { extractMerchant } from "../_shared/normalize.ts";
 import { hashKey, sha256Hex } from "../_shared/hash.ts";
-import { evaluateRules, sortRules } from "../_shared/engine.ts";
+import { evaluateRules, isLocked, sortRules } from "../_shared/engine.ts";
 import type { CategoryRule } from "../_shared/types.ts";
 
 const EB_API = "https://api.enablebanking.com";
@@ -175,7 +177,7 @@ interface AccountRow {
   external_id: string;
 }
 
-async function syncAccount(acc: AccountRow, rules: CategoryRule[], initial: boolean) {
+async function syncAccount(acc: AccountRow, rules: CategoryRule[]) {
   // Balance
   try {
     const { balances = [] } = await eb<{ balances: any[] }>("GET", `/accounts/${acc.external_id}/balances`);
@@ -196,21 +198,16 @@ async function syncAccount(acc: AccountRow, rules: CategoryRule[], initial: bool
     console.error("balances failed", acc.id, (e as Error).message);
   }
 
-  // Window
-  let dateFroms: string[];
-  if (initial) {
-    dateFroms = INITIAL_DAYS.map((d) => daysAgo(d));
-  } else {
-    const { data: last } = await admin
-      .from("transactions")
-      .select("booked_at")
-      .eq("account_id", acc.id)
-      .not("external_id", "is", null)
-      .order("booked_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    dateFroms = [last ? daysAgo(OVERLAP_DAYS, new Date(last.booked_at)) : daysAgo(INITIAL_DAYS[1])];
-  }
+  // Window: first time for this account -> a year (or 90 days); then since the last booked day.
+  const { data: last } = await admin
+    .from("transactions")
+    .select("booked_at")
+    .eq("account_id", acc.id)
+    .not("external_id", "is", null)
+    .order("booked_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const dateFroms = last ? [daysAgo(OVERLAP_DAYS, new Date(last.booked_at))] : INITIAL_DAYS.map((d) => daysAgo(d));
 
   let raw: EbTx[] = [];
   let lastError: Error | null = null;
@@ -301,25 +298,57 @@ async function syncAccount(acc: AccountRow, rules: CategoryRule[], initial: bool
   return { fetched: rows.length, inserted };
 }
 
-async function syncConnection(conn: { id: string; household_id: string }, initial: boolean) {
+/** Create/refresh the app accounts for the accounts authorised in a session. */
+async function ensureAccounts(conn: { id: string; household_id: string; aspsp_name?: string | null }, session?: any) {
+  if (!session) {
+    const { data: sessionId } = await admin.rpc("bank_get_session", { p_connection: conn.id });
+    if (!sessionId) throw new HttpError(500, "sessão do banco não encontrada");
+    session = await eb<any>("GET", `/sessions/${sessionId}`);
+  }
+  const bankName = session.aspsp?.name ?? conn.aspsp_name ?? "Banco";
+  for (const a of session.accounts ?? []) {
+    const uid: string = typeof a === "string" ? a : a.uid;
+    const info = typeof a === "string" || !a.account_id ? await eb<any>("GET", `/accounts/${uid}/details`).catch(() => ({})) : a;
+    const iban: string = info.account_id?.iban ?? "";
+    const last4 = iban.replace(/\s/g, "").slice(-4);
+    // Santander gives the holder's full name; show "Conta <primeiro nome>".
+    const holder = String(info.name ?? "").trim();
+    const name = info.product || (holder ? `Conta ${holder.split(/\s+/)[0].charAt(0).toUpperCase()}${holder.split(/\s+/)[0].slice(1).toLowerCase()}` : info.details || "Conta");
+    const type = /poupan|saving/i.test(`${info.name} ${info.product} ${info.cash_account_type}`) ? "savings" : info.cash_account_type === "CARD" ? "card" : "checking";
+    const row = {
+      household_id: conn.household_id,
+      connection_id: conn.id,
+      external_id: uid,
+      name,
+      bank_name: bankName,
+      iban_last4: /^\d{4}$/.test(last4) ? last4 : null,
+      type,
+      currency: info.currency ?? "EUR",
+    };
+    const { data: existing } = await admin.from("accounts").select("id").eq("household_id", conn.household_id).eq("external_id", uid).maybeSingle();
+    // Otherwise re-use an account created by hand with the same last 4 digits.
+    const { data: manual } =
+      !existing && row.iban_last4
+        ? await admin.from("accounts").select("id").eq("household_id", conn.household_id).eq("iban_last4", row.iban_last4).is("external_id", null).maybeSingle()
+        : { data: null };
+    const target = existing ?? manual;
+    const { error } = target
+      ? await admin.from("accounts").update({ connection_id: conn.id, external_id: uid, bank_name: bankName, ...(manual ? { name, type } : {}) }).eq("id", target.id)
+      : await admin.from("accounts").insert(row);
+    if (error) throw new Error(`accounts: ${error.message}`);
+  }
+}
+
+async function syncConnection(conn: { id: string; household_id: string; aspsp_name?: string | null }, session?: any) {
+  const { count } = await admin.from("accounts").select("id", { count: "exact", head: true }).eq("connection_id", conn.id);
+  if (session || !count) await ensureAccounts(conn, session);
   const { data: accounts } = await admin.from("accounts").select("id, household_id, external_id").eq("connection_id", conn.id).not("external_id", "is", null);
-  const { data: ruleRows } = await admin.from("category_rules").select("*").eq("household_id", conn.household_id);
-  const rules: CategoryRule[] = (ruleRows ?? []).map((r) => ({
-    id: r.id,
-    matchField: r.match_field,
-    matchType: r.match_type,
-    pattern: r.pattern,
-    categoryId: r.category_id,
-    areaId: r.area_id,
-    priority: r.priority,
-    source: r.source,
-    createdAt: r.created_at,
-  }));
+  const rules = await loadRules(conn.household_id);
   let fetched = 0;
   let inserted = 0;
   try {
     for (const acc of (accounts ?? []) as AccountRow[]) {
-      const r = await syncAccount(acc, rules, initial);
+      const r = await syncAccount(acc, rules);
       fetched += r.fetched;
       inserted += r.inserted;
     }
@@ -374,50 +403,87 @@ async function complete(caller: Extract<Caller, { kind: "member" }>, code: strin
   });
   if (error) throw new Error(error.message);
 
-  for (const a of session.accounts ?? []) {
-    const uid: string = typeof a === "string" ? a : a.uid;
-    const info = typeof a === "string" ? await eb<any>("GET", `/accounts/${uid}/details`).catch(() => ({})) : a;
-    const iban: string = info.account_id?.iban ?? "";
-    const last4 = iban.replace(/\s/g, "").slice(-4);
-    const name = info.name || info.product || info.details || "Conta";
-    const type = /poupan|saving/i.test(`${info.name} ${info.product} ${info.cash_account_type}`) ? "savings" : info.cash_account_type === "CARD" ? "card" : "checking";
-    // Re-use an account created by hand with the same last 4 digits.
-    const { data: manual } = /^\d{4}$/.test(last4)
-      ? await admin.from("accounts").select("id").eq("household_id", caller.householdId).eq("iban_last4", last4).is("external_id", null).maybeSingle()
-      : { data: null };
-    const row = {
-      household_id: caller.householdId,
-      connection_id: connId,
-      external_id: uid,
-      name,
-      bank_name: session.aspsp?.name ?? pending.aspsp_name,
-      iban_last4: /^\d{4}$/.test(last4) ? last4 : null,
-      type,
-      currency: info.currency ?? "EUR",
-    };
-    if (manual) await admin.from("accounts").update(row).eq("id", manual.id);
-    else {
-      const { error: accErr } = await admin.from("accounts").upsert(row, { onConflict: "household_id,external_id" });
-      if (accErr) throw new Error(accErr.message);
-    }
-  }
-  const result = await syncConnection({ id: connId, household_id: caller.householdId }, true);
+  const result = await syncConnection({ id: connId, household_id: caller.householdId, aspsp_name: pending.aspsp_name }, session);
   return { connectionId: connId, ...result };
 }
 
 async function sync(caller: Caller) {
-  let q = admin.from("bank_connections").select("id, household_id").eq("provider", "enable_banking").in("status", ["active", "error"]);
+  let q = admin.from("bank_connections").select("id, household_id, aspsp_name").eq("provider", "enable_banking").in("status", ["active", "error"]);
   if (caller.kind === "member") q = q.eq("household_id", caller.householdId);
   const { data: conns } = await q;
   const results = [];
   for (const c of conns ?? []) {
     try {
-      results.push({ id: c.id, ok: true, ...(await syncConnection(c, false)) });
+      results.push({ id: c.id, ok: true, ...(await syncConnection(c)) });
     } catch (e) {
       results.push({ id: c.id, ok: false, error: (e as Error).message });
     }
   }
   return { connections: results };
+}
+
+async function loadRules(householdId: string): Promise<CategoryRule[]> {
+  const { data } = await admin.from("category_rules").select("*").eq("household_id", householdId);
+  return (data ?? []).map((r) => ({
+    id: r.id,
+    matchField: r.match_field,
+    matchType: r.match_type,
+    pattern: r.pattern,
+    categoryId: r.category_id,
+    areaId: r.area_id,
+    priority: r.priority,
+    source: r.source,
+    createdAt: r.created_at,
+  }));
+}
+
+/** Re-extract merchants and re-apply rules (keeps anything set by hand). */
+async function recategorise(caller: Caller) {
+  let hq = admin.from("households").select("id");
+  if (caller.kind === "member") hq = hq.eq("id", caller.householdId);
+  const { data: households } = await hq;
+  let changed = 0;
+  let total = 0;
+  for (const h of households ?? []) {
+    const sorted = sortRules(await loadRules(h.id));
+    for (let from = 0; ; from += 1000) {
+      const { data: txs } = await admin
+        .from("transactions")
+        .select("id, description_raw, merchant, category_id, area_id, categorised_by")
+        .eq("household_id", h.id)
+        .order("id")
+        .range(from, from + 999);
+      for (const t of txs ?? []) {
+        total++;
+        const merchant = extractMerchant(t.description_raw);
+        const locked = isLocked({ categorisedBy: t.categorised_by } as never);
+        const next = locked
+          ? { category_id: t.category_id, area_id: t.area_id, categorised_by: t.categorised_by }
+          : (() => {
+              const r = evaluateRules(sorted, { merchant, descriptionRaw: t.description_raw });
+              return { category_id: r.categoryId, area_id: r.areaId, categorised_by: r.categoryId ? "rule" : null };
+            })();
+        if (merchant !== t.merchant || next.category_id !== t.category_id || next.area_id !== t.area_id || next.categorised_by !== t.categorised_by) {
+          const { error } = await admin.from("transactions").update({ merchant, ...next }).eq("id", t.id);
+          if (error) throw new Error(error.message);
+          changed++;
+        }
+      }
+      if (!txs || txs.length < 1000) break;
+    }
+  }
+  return { total, changed };
+}
+
+async function remove(caller: Extract<Caller, { kind: "member" }>, connectionId: string) {
+  const { data: conn } = await admin.from("bank_connections").select("id, household_id").eq("id", connectionId).maybeSingle();
+  if (!conn || conn.household_id !== caller.householdId) throw new HttpError(404, "ligação não encontrada");
+  // Revoke the session at the bank side too (best effort).
+  const { data: sessionId } = await admin.rpc("bank_get_session", { p_connection: conn.id });
+  if (sessionId) await eb("DELETE", `/sessions/${sessionId}`).catch((e) => console.error("revoke failed", (e as Error).message));
+  const { error } = await admin.rpc("bank_delete_connection", { p_connection: conn.id });
+  if (error) throw new Error(error.message);
+  return { removed: conn.id };
 }
 
 Deno.serve(async (req) => {
@@ -428,10 +494,12 @@ Deno.serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const action = body.action as string;
     if (action === "sync") return json(req, await sync(caller));
+    if (action === "recategorise") return json(req, await recategorise(caller));
     if (caller.kind !== "member") throw new HttpError(403, "forbidden");
     if (action === "aspsps") return json(req, { aspsps: await listAspsps() });
     if (action === "start") return json(req, await start(caller, String(body.aspsp ?? "")));
     if (action === "complete") return json(req, await complete(caller, String(body.code ?? ""), String(body.state ?? "")));
+    if (action === "remove") return json(req, await remove(caller, String(body.connectionId ?? "")));
     throw new HttpError(400, `unknown action: ${action}`);
   } catch (e) {
     const err = e as HttpError;

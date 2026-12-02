@@ -35,3 +35,4 @@ export const completeBankAuth = (code: string, state: string) =>
   invokeBank<{ accounts: number; fetched: number; inserted: number }>("complete", { code, state });
 export const syncBanks = () =>
   invokeBank<{ connections: { id: string; ok: boolean; inserted?: number; error?: string }[] }>("sync");
+export const removeBankConnection = (connectionId: string) => invokeBank<{ removed: string }>("remove", { connectionId });

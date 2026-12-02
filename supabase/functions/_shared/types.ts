@@ -81,3 +81,12 @@ export interface ImportBatch {
   rowsError: number;
   createdAt: string;
 }
+
+export interface BankConnection {
+  id: string;
+  aspspName: string;
+  status: "active" | "expiring" | "expired" | "revoked" | "error";
+  validUntil: string | null;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
