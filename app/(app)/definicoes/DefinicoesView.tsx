@@ -7,6 +7,7 @@ import { pt } from "@/lib/i18n/pt";
 import { AreaChip, Button, Card, CategoryIcon, Money, PageHeader, SectionTitle, categoryLabel, useToast } from "@/components/ui";
 import { sortRules } from "@/lib/rules/engine";
 import { BankSection } from "@/components/BankSection";
+import { supabaseBrowser } from "@/lib/supabase/client";
 
 const t = pt.definicoes;
 
@@ -95,6 +96,8 @@ export function DefinicoesView() {
             <span className="rounded-full bg-surface-2 px-2 text-xs leading-5">v2</span>
           </div>
         </section>
+
+        {store.mode === "supabase" && <PasswordCard />}
 
         {store.mode === "supabase" ? (
           <Card>
@@ -208,5 +211,41 @@ function AddAccount() {
         <Button type="submit" className="flex-1" disabled={!valid}>{pt.common.save}</Button>
       </div>
     </form>
+  );
+}
+
+function PasswordCard() {
+  const toast = useToast();
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const l = pt.login;
+  return (
+    <Card>
+      <h2 className="font-semibold">{l.setPassword}</h2>
+      <p className="mt-1 text-sm text-ink-2">{l.setPasswordIntro}</p>
+      <form
+        className="mt-3 space-y-3"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setError(null);
+          if (pw.length < 12) return setError(l.passwordTooShort);
+          if (pw !== pw2) return setError(l.passwordMismatch);
+          setBusy(true);
+          const { error } = await supabaseBrowser().auth.updateUser({ password: pw });
+          setBusy(false);
+          if (error) return setError(error.message);
+          setPw("");
+          setPw2("");
+          toast(l.passwordSaved);
+        }}
+      >
+        <input type="password" autoComplete="new-password" className="field" placeholder={l.newPassword} aria-label={l.newPassword} value={pw} onChange={(e) => setPw(e.target.value)} />
+        <input type="password" autoComplete="new-password" className="field" placeholder={l.confirmPassword} aria-label={l.confirmPassword} value={pw2} onChange={(e) => setPw2(e.target.value)} />
+        {error && <p role="alert" className="text-sm text-warn">{error}</p>}
+        <Button type="submit" disabled={busy || !pw}>{l.savePassword}</Button>
+      </form>
+    </Card>
   );
 }

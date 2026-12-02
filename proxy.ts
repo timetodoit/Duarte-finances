@@ -2,11 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
 // Auth gate (CLAUDE.md §5): signed-in + 2FA (aal2) for every app route,
-// session cookies refreshed here, logout after 30 days without use.
+// session cookies refreshed here, logout after 30 days without use unless
+// "Manter sessão iniciada" was ticked at login.
 
 const PUBLIC_PATHS = ["/login", "/auth/"];
 const MFA_PATH = "/login/2fa";
 const LAST_SEEN = "fin_last_seen";
+const KEEP = "fin_keep"; // "Manter sessão iniciada" (lib/session.ts)
 const MAX_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
 
 export async function proxy(request: NextRequest) {
@@ -38,7 +40,8 @@ export async function proxy(request: NextRequest) {
 
   if (claims) {
     const lastSeen = Number(request.cookies.get(LAST_SEEN)?.value ?? Date.now());
-    if (Date.now() - lastSeen > MAX_IDLE_MS) {
+    const keep = request.cookies.get(KEEP)?.value === "1";
+    if (!keep && Date.now() - lastSeen > MAX_IDLE_MS) {
       await supabase.auth.signOut();
       const r = redirect("/login?expirou=1");
       r.cookies.delete(LAST_SEEN);

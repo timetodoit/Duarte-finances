@@ -4,114 +4,120 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { supabaseBrowser, supabaseEnabled } from "@/lib/supabase/client";
 import { supabaseOtpClient } from "@/lib/supabase/otp";
+import { setKeepSignedIn } from "@/lib/session";
 import { pt } from "@/lib/i18n/pt";
 import { Button } from "@/components/ui";
 
 const t = pt.login;
 
-// Sign-in by email. The link works in any browser (implicit flow, see
-// lib/supabase/otp.ts). The 6-digit code field works once the email
-// template shows {{ .Token }} (needs custom SMTP on Supabase).
+// Main path: email + password, then the authenticator code on /login/2fa —
+// everything stays in this browser. The email link is only a fallback.
 
 export function LoginForm() {
   const params = useSearchParams();
-  const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [state, setState] = useState<"idle" | "sending" | "sent" | "verifying">("idle");
+  const [mode, setMode] = useState<"password" | "link">("password");
+  const [email, setEmail] = useState(""); // the browser's password manager fills it
+  const [password, setPassword] = useState("");
+  const [keep, setKeep] = useState(true);
+  const [state, setState] = useState<"idle" | "busy" | "sent">("idle");
   const [error, setError] = useState<string | null>(
     params.get("expirou") ? t.expired : params.get("erro") === "browser" ? t.otherBrowser : params.get("erro") ? t.callbackError : null,
   );
 
-  async function send(e?: React.FormEvent) {
-    e?.preventDefault();
+  function remember() {
+    setKeepSignedIn(keep);
+  }
+
+  async function signInWithPassword(e: React.FormEvent) {
+    e.preventDefault();
     if (!supabaseEnabled) return;
-    setState("sending");
+    setState("busy");
+    setError(null);
+    const { error } = await supabaseBrowser().auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
+    if (error) {
+      setState("idle");
+      setError(error.status === 429 ? t.rateLimited : t.wrongPassword);
+      return;
+    }
+    remember();
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload so the proxy sees the new session cookies
+    window.location.href = "/login/2fa";
+  }
+
+  async function sendLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!supabaseEnabled) return;
+    setState("busy");
     setError(null);
     const { error } = await supabaseOtpClient().auth.signInWithOtp({
       email: email.trim().toLowerCase(),
-      options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
+      options: { emailRedirectTo: `${window.location.origin}/auth/callback`, shouldCreateUser: false },
     });
     if (error) {
       setState("idle");
-      setError(
-        error.status === 429 ? t.rateLimited : error.status === 403 || /autorizado|not allowed/i.test(error.message) ? t.notAllowed : t.error,
-      );
+      setError(error.status === 429 ? t.rateLimited : error.status === 403 || /autorizado|not allowed|signups/i.test(error.message) ? t.notAllowed : t.error);
       return;
     }
+    remember();
     setState("sent");
-  }
-
-  async function verify(e: React.FormEvent) {
-    e.preventDefault();
-    setState("verifying");
-    setError(null);
-    const { error } = await supabaseBrowser().auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: "email" });
-    if (error) {
-      setState("sent");
-      setCode("");
-      setError(error.status === 429 ? t.rateLimited : t.otpWrong);
-      return;
-    }
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload so the proxy sees the new session cookies
-    window.location.href = "/login/2fa";
   }
 
   return (
     <>
       <h1 className="text-3xl font-semibold tracking-tight">{pt.app.name}</h1>
-      <p className="mt-2 text-ink-2">{state === "sent" || state === "verifying" ? t.sent(email) : t.intro}</p>
-      {state === "sent" || state === "verifying" ? (
-        <form onSubmit={verify} className="mt-8 space-y-3">
-          <label htmlFor="otp" className="block text-sm font-medium">
-            {t.otpCode}
-          </label>
-          <input
-            id="otp"
-            className="field tabular text-center text-2xl tracking-[0.3em]"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            pattern="[0-9]{6,10}"
-            maxLength={10}
-            required
-            autoFocus
-            value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
-          />
-          <Button type="submit" className="w-full" disabled={state === "verifying" || code.length < 6}>
-            {t.otpConfirm}
-          </Button>
-          <div className="flex justify-between text-sm">
-            <button type="button" className="font-medium text-accent" onClick={() => send()}>
-              {t.otpResend}
-            </button>
-            <button
-              type="button"
-              className="text-ink-2"
-              onClick={() => {
-                setState("idle");
-                setCode("");
-              }}
-            >
-              {t.otpOtherEmail}
-            </button>
+      <p className="mt-2 text-ink-2">{mode === "password" ? t.intro : state === "sent" ? t.sent(email) : t.linkIntro}</p>
+
+      {state !== "sent" && (
+        <form onSubmit={mode === "password" ? signInWithPassword : sendLink} className="mt-8 space-y-3">
+          <div>
+            <label htmlFor="email" className="mb-1.5 block text-sm font-medium">
+              {t.email}
+            </label>
+            <input id="email" type="email" required autoComplete="username" className="field" value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
-        </form>
-      ) : (
-        <form onSubmit={send} className="mt-8 space-y-3">
-          <label htmlFor="email" className="block text-sm font-medium">
-            {t.email}
+          {mode === "password" && (
+            <div>
+              <label htmlFor="password" className="mb-1.5 block text-sm font-medium">
+                {t.password}
+              </label>
+              <input
+                id="password"
+                type="password"
+                required
+                autoComplete="current-password"
+                className="field"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </div>
+          )}
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={keep} onChange={(e) => setKeep(e.target.checked)} />
+            {t.keepSignedIn}
           </label>
-          <input id="email" type="email" required autoComplete="email" className="field" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <Button type="submit" className="w-full" disabled={state === "sending"}>
-            {state === "sending" ? t.sending : t.send}
+          <Button type="submit" className="w-full" disabled={state === "busy"}>
+            {state === "busy" ? (mode === "password" ? t.signingIn : t.sending) : mode === "password" ? t.signIn : t.send}
           </Button>
         </form>
       )}
+
       {error && (
         <p role="alert" className="mt-4 text-sm text-warn">
           {error}
         </p>
       )}
+
+      <button
+        type="button"
+        className="mt-8 text-left text-sm text-ink-2 underline-offset-2 hover:underline"
+        onClick={() => {
+          setMode(mode === "password" ? "link" : "password");
+          setState("idle");
+          setError(null);
+        }}
+      >
+        {mode === "password" ? t.useEmailLink : t.usePassword}
+      </button>
     </>
   );
 }
