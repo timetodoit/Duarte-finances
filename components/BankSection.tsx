@@ -65,6 +65,16 @@ export function BankSection() {
               {t.status[c.status] ?? c.status}
             </span>
           </div>
+          {store.accounts.some((a) => a.connectionId === c.id) && (
+            <p className="mt-1 text-xs text-ink-2">
+              {t.accountsIn(
+                store.accounts
+                  .filter((a) => a.connectionId === c.id)
+                  .map((a) => a.name)
+                  .join(", "),
+              )}
+            </p>
+          )}
           <p className="mt-1 text-xs text-ink-2">{c.lastSyncedAt ? t.lastSync(formatDateTime(c.lastSyncedAt)) : t.neverSynced}</p>
           {c.validUntil && <p className="text-xs text-ink-2">{t.validUntil(formatShortDate(c.validUntil.slice(0, 10)))}</p>}
           {c.lastError && <p className="mt-1 text-xs break-words text-warn">{c.lastError.slice(0, 200)}</p>}

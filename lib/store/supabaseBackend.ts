@@ -21,6 +21,7 @@ const mapAccount = (r: Row): Account => ({
   balanceCents: toCents(r.balance as number | null),
   balanceAt: (r.balance_at as string) ?? "",
   provider: r.connection_id ? "enable_banking" : "csv",
+  connectionId: (r.connection_id as string) ?? null,
 });
 
 const mapCategory = (r: Row): Category => ({

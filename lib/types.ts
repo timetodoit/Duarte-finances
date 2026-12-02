@@ -15,11 +15,12 @@ export interface Account {
   name: string;
   bankName: string;
   ibanLast4: string;
-  type: "checking" | "savings";
+  type: "checking" | "savings" | "card";
   currency: "EUR";
   balanceCents: number;
   balanceAt: ISODate;
   provider: "csv" | "enable_banking";
+  connectionId?: string | null;
 }
 
 export interface Category {

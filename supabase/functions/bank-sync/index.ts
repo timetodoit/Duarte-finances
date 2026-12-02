@@ -314,7 +314,8 @@ async function ensureAccounts(conn: { id: string; household_id: string; aspsp_na
     // Santander gives the holder's full name; show "Conta <primeiro nome>".
     const holder = String(info.name ?? "").trim();
     const name = info.product || (holder ? `Conta ${holder.split(/\s+/)[0].charAt(0).toUpperCase()}${holder.split(/\s+/)[0].slice(1).toLowerCase()}` : info.details || "Conta");
-    const type = /poupan|saving/i.test(`${info.name} ${info.product} ${info.cash_account_type}`) ? "savings" : info.cash_account_type === "CARD" ? "card" : "checking";
+    const kind = `${info.name ?? ""} ${info.product ?? ""} ${info.cash_account_type ?? ""} ${info.usage ?? ""}`;
+    const type = /CARD|CART[AÃ]O|CREDIT/i.test(`${info.cash_account_type ?? ""} ${info.product ?? ""}`) ? "card" : /poupan|saving|SVGS/i.test(kind) ? "savings" : "checking";
     const row = {
       household_id: conn.household_id,
       connection_id: conn.id,
@@ -394,16 +395,41 @@ async function complete(caller: Extract<Caller, { kind: "member" }>, code: strin
   await admin.from("bank_auth_states").delete().eq("state", state);
 
   const session = await eb<any>("POST", "/sessions", { code });
+  const aspspName = session.aspsp?.name ?? pending.aspsp_name;
+
+  // Each bank login (e.g. Duarte's and Sara's) is its own connection. A new
+  // session replaces the connection whose accounts it fully covers (renewal);
+  // otherwise it becomes a new connection. Shared accounts move to the newest.
+  const newUids = new Set<string>((session.accounts ?? []).map((a: any) => (typeof a === "string" ? a : a.uid)));
+  const { data: sameBank } = await admin
+    .from("bank_connections")
+    .select("id, accounts(external_id)")
+    .eq("household_id", caller.householdId)
+    .eq("aspsp_name", aspspName)
+    .order("created_at", { ascending: false });
+  const replaced = (sameBank ?? []).find((c: any) => {
+    const ids = (c.accounts ?? []).map((a: any) => a.external_id).filter(Boolean);
+    return ids.length > 0 && ids.every((id: string) => newUids.has(id));
+  });
+
   const { data: connId, error } = await admin.rpc("bank_store_session", {
     p_household: caller.householdId,
     p_user: caller.userId,
-    p_aspsp: session.aspsp?.name ?? pending.aspsp_name,
+    p_aspsp: aspspName,
     p_session_id: session.session_id,
     p_valid_until: session.access?.valid_until ?? null,
+    p_connection: replaced?.id ?? null,
   });
   if (error) throw new Error(error.message);
 
-  const result = await syncConnection({ id: connId, household_id: caller.householdId, aspsp_name: pending.aspsp_name }, session);
+  const result = await syncConnection({ id: connId, household_id: caller.householdId, aspsp_name: aspspName }, session);
+
+  // A connection left without accounts (all now covered by this login) is redundant.
+  for (const c of sameBank ?? []) {
+    if (c.id === connId) continue;
+    const { count } = await admin.from("accounts").select("id", { count: "exact", head: true }).eq("connection_id", c.id);
+    if (!count) await admin.rpc("bank_delete_connection", { p_connection: c.id });
+  }
   return { connectionId: connId, ...result };
 }
 
