@@ -41,6 +41,7 @@ export interface FinanceStore extends State {
   previewImport(accountId: string, rows: ParsedRow[]): Promise<ImportPreviewRow[]>;
   commitImport(accountId: string, fileName: string, rows: ImportPreviewRow[], errorCount: number): ImportBatch & { categorised: number };
   addAccount(a: Pick<Account, "name" | "bankName" | "ibanLast4" | "type">): void;
+  renameAccount(id: string, name: string): void;
   reset(): Promise<void>;
   signOut(): Promise<void>;
   /** Re-read everything from the backend (after a bank sync). */
@@ -73,6 +74,7 @@ const mockBackend: Backend = {
   async deleteRule() {},
   async insertImport() {},
   async upsertAccount() {},
+  async renameAccount() {},
   async signOut() {},
 };
 
@@ -247,6 +249,18 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [state, backend, persist],
   );
 
+  const renameAccount = useCallback<FinanceStore["renameAccount"]>(
+    (id, name) => {
+      if (!state) return;
+      const current = state.accounts.find((a) => a.id === id);
+      if (!current || !name.trim()) return;
+      const updated = { ...current, name: name.trim() };
+      setState({ ...state, accounts: state.accounts.map((a) => (a.id === id ? updated : a)) });
+      persist(backend.renameAccount(id, updated.name));
+    },
+    [state, backend, persist],
+  );
+
   const reset = useCallback(async () => {
     if (backend.kind === "mock") setState(await freshMockState());
   }, [backend]);
@@ -279,12 +293,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       previewImport,
       commitImport,
       addAccount,
+      renameAccount,
       reset,
       signOut,
       reload,
       dismissSyncError: () => setSyncError(null),
     };
-  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, reset, signOut, reload]);
+  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, renameAccount, reset, signOut, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

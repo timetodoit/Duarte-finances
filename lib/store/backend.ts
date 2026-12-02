@@ -26,6 +26,7 @@ export interface Backend {
   deleteRule(id: string): Promise<void>;
   insertImport(batch: ImportBatch, txs: Transaction[], account: Account | null): Promise<void>;
   upsertAccount(account: Account): Promise<void>;
+  renameAccount(id: string, name: string): Promise<void>;
   signOut(): Promise<void>;
 }
 

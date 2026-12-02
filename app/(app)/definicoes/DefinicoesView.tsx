@@ -28,9 +28,7 @@ export function DefinicoesView() {
             {store.accounts.map((a) => (
               <div key={a.id} className="flex items-center justify-between gap-3 py-3">
                 <div className="min-w-0">
-                  <div className="font-medium">
-                    {a.bankName} · {a.name} <span className="text-ink-2">··{a.ibanLast4}</span>
-                  </div>
+                  <AccountName id={a.id} name={a.name} bankName={a.bankName} last4={a.ibanLast4} type={a.type} />
                   <div className="text-xs text-ink-2">
                     {t.via[a.provider]}{a.balanceAt ? ` · ${formatShortDate(a.balanceAt)}` : ""}
                   </div>
@@ -247,5 +245,41 @@ function PasswordCard() {
         <Button type="submit" disabled={busy || !pw}>{l.savePassword}</Button>
       </form>
     </Card>
+  );
+}
+
+function AccountName({ id, name, bankName, last4, type }: { id: string; name: string; bankName: string; last4: string; type: string }) {
+  const store = useFinance();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(name);
+  if (editing)
+    return (
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          store.renameAccount(id, value);
+          setEditing(false);
+        }}
+      >
+        <input className="field py-1.5" autoFocus value={value} onChange={(e) => setValue(e.target.value)} aria-label={t.accountName} />
+        <Button type="submit" className="py-1.5">{pt.common.save}</Button>
+      </form>
+    );
+  return (
+    <div className="font-medium">
+      {bankName} · {name}
+      {type === "card" && <span className="text-ink-2"> · {t.accountTypes.card}</span>}
+      {last4 && <span className="text-ink-2"> ··{last4}</span>}
+      <button
+        className="ml-2 text-xs font-normal text-accent"
+        onClick={() => {
+          setValue(name);
+          setEditing(true);
+        }}
+      >
+        {t.rename}
+      </button>
+    </div>
   );
 }

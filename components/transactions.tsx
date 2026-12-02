@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Transaction } from "@/lib/types";
+import type { Account, Transaction } from "@/lib/types";
 import { useFinance } from "@/lib/store/store";
 import { formatDay, formatShortDate } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
@@ -9,8 +9,16 @@ import { AreaChip, Button, CategoryIcon, Money, Sheet, categoryLabel, useToast }
 
 const t = pt.movimentos;
 
+/** Short account label for lists: "Conta Duarte" -> "Duarte", cards get 💳. */
+export function accountShortName(a: Account | undefined): string {
+  if (!a) return "";
+  const short = a.name.replace(/^conta\s+/i, "").trim() || a.name;
+  return a.type === "card" ? `💳 ${short}` : short;
+}
+
 export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick?: () => void }) {
-  const { categoryById, areaById } = useFinance();
+  const { categoryById, areaById, accountById, accounts } = useFinance();
+  const account = accounts.length > 1 ? accountById.get(tx.accountId) : undefined;
   const cat = tx.categoryId ? categoryById.get(tx.categoryId) : null;
   const area = tx.areaId ? areaById.get(tx.areaId) : null;
   return (
@@ -24,7 +32,10 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick?: () 
           {tx.note && <span aria-label={t.edit.note}>📝</span>}
         </span>
       </span>
-      <Money cents={tx.amountCents} className="font-medium" />
+      <span className="flex shrink-0 flex-col items-end">
+        <Money cents={tx.amountCents} className="font-medium" />
+        {account && <span className="mt-0.5 max-w-24 truncate text-[10px] leading-tight text-ink-2">{accountShortName(account)}</span>}
+      </span>
     </button>
   );
 }

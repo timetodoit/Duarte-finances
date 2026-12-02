@@ -260,6 +260,7 @@ export const pt = {
     demoBody: "Neste protótipo os dados vivem só neste dispositivo. Podes repor os dados de teste a qualquer momento.",
     reset: "Repor dados de teste",
     addAccount: "Adicionar conta",
+    rename: "Mudar nome",
     accountName: "Nome",
     accountNamePlaceholder: "Ex.: Conta à ordem",
     accountBank: "Banco",

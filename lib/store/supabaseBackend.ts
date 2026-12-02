@@ -241,6 +241,10 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
       );
     },
 
+    async renameAccount(id, name) {
+      check(await sb.from("accounts").update({ name }).eq("id", id));
+    },
+
     async signOut() {
       await sb.auth.signOut();
     },
