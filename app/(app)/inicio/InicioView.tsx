@@ -7,6 +7,7 @@ import { addMonths, formatMoney, formatMonth, formatPercent, formatShortDate, mo
 import { pt } from "@/lib/i18n/pt";
 import { AnimatedMoney, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { EditTransactionSheet, TransactionRow, accountShortName } from "@/components/transactions";
+import { detectRecurring } from "@/lib/detect/recurring";
 import type { Category, Transaction } from "@/lib/types";
 
 const t = pt.inicio;
@@ -105,6 +106,8 @@ export function InicioView() {
         </section>
         )}
 
+        <PriceIncreases />
+
         <BalancesCard />
 
         <Card className="flex items-center justify-between gap-3">
@@ -171,5 +174,28 @@ function BalancesCard() {
         </>
       )}
     </Card>
+  );
+}
+
+/** Subscriptions whose last charge went up >5% (CLAUDE.md §8 v2). */
+function PriceIncreases() {
+  const store = useFinance();
+  const increases = useMemo(
+    () =>
+      detectRecurring(store.transactions, store.categories).filter(
+        (c) => c.priceIncreased && (store.recurring[c.key]?.status ?? "active") === "active",
+      ),
+    [store.transactions, store.categories, store.recurring],
+  );
+  if (increases.length === 0) return null;
+  return (
+    <Link href="/subscricoes" className="block rounded-2xl border border-warn/30 bg-surface p-4">
+      <div className="text-sm font-semibold text-warn">{pt.subs.increaseTitle}</div>
+      <ul className="mt-1 space-y-0.5 text-sm">
+        {increases.slice(0, 3).map((c) => (
+          <li key={c.key}>{pt.subs.increaseBody(c.merchant, formatPercent(c.priceChange ?? 0))}</li>
+        ))}
+      </ul>
+    </Link>
   );
 }

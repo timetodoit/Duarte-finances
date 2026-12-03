@@ -16,6 +16,7 @@ const t = pt.movimentos;
 function initialFilters(params: URLSearchParams): TxFilters {
   return {
     ...EMPTY_FILTERS,
+    q: params.get("q") ?? "",
     categoryId: params.get("categoria") ?? "",
     areaId: params.get("area") ?? "",
     from: params.get("de") ?? "",

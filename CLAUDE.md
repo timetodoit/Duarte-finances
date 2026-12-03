@@ -133,17 +133,17 @@ Cada movimento tem **categoria** (o quê) e **área** (para quem/onde). Ex.: Com
 ## 8. Funcionalidades por versão
 
 ### v1 — base
-- [ ] Projeto, Supabase, auth com 2 utilizadores, schema + RLS
-- [ ] Importação CSV
-- [ ] **Movimentos**: lista com pesquisa e filtros (conta, categoria, área, intervalo, valor)
-- [ ] Categorias + áreas + regras + aprender com correções
-- [ ] **Resumo mensal**: gastos por categoria e por área, vs mês anterior e média de 6 meses
+- [x] Projeto, Supabase, auth (palavra-passe/link + TOTP), schema + RLS
+- [x] Importação CSV (falta confirmar com ficheiro real do NetBanco)
+- [x] **Movimentos**: lista com pesquisa e filtros (conta, categoria, área, intervalo, valor, tipo)
+- [x] Categorias + áreas + regras + aprender com correções
+- [x] **Resumo mensal**: gastos por categoria e por área, vs mês anterior e média de 6 meses; Investido à parte
 
 *Feito quando*: importamos 3 meses de CSV, ≥80% dos movimentos ficam categorizados e o resumo mensal bate certo com o extrato.
 
 ### v2 — planeamento e alertas
 - [ ] **Orçamentos** por categoria ou área, com alerta aos 80% e 100%
-- [ ] **Subscrições**: deteção (mesmo comerciante, valor ±10%, intervalo regular, ≥3 ocorrências) e alerta de aumento de preço (>5%)
+- [x] **Subscrições**: deteção (mesmo comerciante, valor ±10%, intervalo regular, ≥3 ocorrências) e alerta de aumento de preço (>5%) — no ecrã e no Início; push fica com as notificações
 - [ ] **Objetivos de poupança** com progresso
 - [ ] **Crédito habitação**: capital em dívida, prestação, taxa, prestações pagas ligadas aos movimentos
 - [ ] **Alertas**:
@@ -154,7 +154,7 @@ Cada movimento tem **categoria** (o quê) e **área** (para quem/onde). Ex.: Com
 *Feito quando*: os dois recebem push de um alerta de teste e um orçamento ultrapassado gera alerta.
 
 ### v3 — banco em direto e Claude
-- [ ] Enable Banking + sync diário + renovação de consentimento
+- [x] Enable Banking + sync diário (06:00 UTC) — renovação de consentimento: botão "Renovar"; aviso 7 dias antes fica com o push
 - [ ] Role `claude_agent` + views
 - [ ] Ecrã de insights e sugestões
 - [ ] Tarefas agendadas do Claude (secção 9)

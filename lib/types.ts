@@ -90,3 +90,11 @@ export interface BankConnection {
   lastSyncedAt: string | null;
   lastError: string | null;
 }
+
+export type RecurringStatus = "active" | "cancelled" | "ignored";
+
+/** What the user decided about a detected recurring charge (keyed by detection key). */
+export interface RecurringDecision {
+  status: RecurringStatus;
+  changedAt: string;
+}

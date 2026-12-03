@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { Account, Area, Category, CategoryRule, ImportBatch, Transaction } from "../types";
+import type { Account, Area, Category, CategoryRule, ImportBatch, RecurringStatus, Transaction } from "../types";
+import type { RecurringCharge } from "../detect/recurring";
 import { AREAS, CATEGORIES, SEED_RULES } from "../data/seed";
 import { buildMockData } from "../data/mock";
 import { applyRules, sortRules, evaluateRules } from "../rules/engine";
@@ -42,6 +43,7 @@ export interface FinanceStore extends State {
   commitImport(accountId: string, fileName: string, rows: ImportPreviewRow[], errorCount: number): ImportBatch & { categorised: number };
   addAccount(a: Pick<Account, "name" | "bankName" | "ibanLast4" | "type">): void;
   renameAccount(id: string, name: string): void;
+  setRecurringStatus(charge: RecurringCharge, status: RecurringStatus): void;
   reset(): Promise<void>;
   signOut(): Promise<void>;
   /** Re-read everything from the backend (after a bank sync). */
@@ -53,7 +55,7 @@ const Ctx = createContext<FinanceStore | null>(null);
 
 async function freshMockState(): Promise<State> {
   const { accounts, transactions } = await buildMockData();
-  return { accounts, transactions, rules: SEED_RULES, batches: [], connections: [], categories: CATEGORIES, areas: AREAS, memberName: null };
+  return { accounts, transactions, rules: SEED_RULES, batches: [], connections: [], recurring: {}, categories: CATEGORIES, areas: AREAS, memberName: null };
 }
 
 const mockBackend: Backend = {
@@ -61,7 +63,7 @@ const mockBackend: Backend = {
   async load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, connections: [], ...JSON.parse(raw) };
+      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, connections: [], recurring: {}, ...JSON.parse(raw) };
     } catch {
       // storage blocked or corrupt: fall back to fresh test data
     }
@@ -75,6 +77,7 @@ const mockBackend: Backend = {
   async insertImport() {},
   async upsertAccount() {},
   async renameAccount() {},
+  async setRecurring() {},
   async signOut() {},
 };
 
@@ -111,8 +114,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!state || backend.kind !== "mock") return;
     try {
-      const { accounts, transactions, rules, batches } = state;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ accounts, transactions, rules, batches }));
+      const { accounts, transactions, rules, batches, recurring } = state;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ accounts, transactions, rules, batches, recurring }));
     } catch {
       // private mode / quota: keep working in memory
     }
@@ -261,6 +264,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [state, backend, persist],
   );
 
+  const setRecurringStatus = useCallback<FinanceStore["setRecurringStatus"]>(
+    (charge, status) => {
+      if (!state) return;
+      const decision = { status, changedAt: new Date().toISOString() };
+      setState({ ...state, recurring: { ...state.recurring, [charge.key]: decision } });
+      persist(backend.setRecurring(charge, decision));
+    },
+    [state, backend, persist],
+  );
+
   const reset = useCallback(async () => {
     if (backend.kind === "mock") setState(await freshMockState());
   }, [backend]);
@@ -276,7 +289,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [backend]);
 
   const value = useMemo<FinanceStore>(() => {
-    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], connections: [], categories: [], areas: [], memberName: null };
+    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], connections: [], recurring: {}, categories: [], areas: [], memberName: null };
     return {
       ...s,
       ready: state !== null,
@@ -294,12 +307,13 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       commitImport,
       addAccount,
       renameAccount,
+      setRecurringStatus,
       reset,
       signOut,
       reload,
       dismissSyncError: () => setSyncError(null),
     };
-  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, renameAccount, reset, signOut, reload]);
+  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, renameAccount, setRecurringStatus, reset, signOut, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

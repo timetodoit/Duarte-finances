@@ -1,7 +1,7 @@
 "use client";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Account, Area, BankConnection, Category, CategoryRule, ImportBatch, Transaction } from "../types";
+import type { Account, Area, BankConnection, Category, CategoryRule, ImportBatch, RecurringDecision, Transaction } from "../types";
 import type { Backend, LoadedData } from "./backend";
 
 // Row <-> domain mapping. Money: numeric(12,2) in the DB, integer cents here.
@@ -118,13 +118,14 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
       const { data: auth } = await sb.auth.getUser();
       const member = check(await sb.from("members").select("household_id, display_name").eq("user_id", auth.user?.id ?? "").maybeSingle());
       householdId = (member.data?.household_id as string) ?? null;
-      const [accounts, categories, areas, rules, batches, connections, transactions] = await Promise.all([
+      const [accounts, categories, areas, rules, batches, connections, recurring, transactions] = await Promise.all([
         sb.from("accounts").select("*").order("created_at").then(check),
         sb.from("categories").select("*").order("created_at").then(check),
         sb.from("areas").select("*").order("sort").then(check),
         sb.from("category_rules").select("*").then(check),
         sb.from("import_batches").select("*").order("created_at", { ascending: false }).limit(20).then(check),
         sb.from("bank_connections").select("id, aspsp_name, status, valid_until, last_synced_at, last_error").order("created_at").then(check),
+        sb.from("recurring").select("merchant, status, updated_at").then(check),
         allTransactions(),
       ]);
       return {
@@ -134,6 +135,9 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
         rules: (rules.data ?? []).map(mapRule),
         batches: (batches.data ?? []).map(mapBatch),
         connections: (connections.data ?? []).map(mapConnection),
+        recurring: Object.fromEntries(
+          (recurring.data ?? []).map((r: Row) => [r.merchant as string, { status: r.status as RecurringDecision["status"], changedAt: r.updated_at as string }]),
+        ),
         transactions,
         memberName: (member.data?.display_name as string) ?? null,
       };
@@ -243,6 +247,23 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
 
     async renameAccount(id, name) {
       check(await sb.from("accounts").update({ name }).eq("id", id));
+    },
+
+    async setRecurring(charge, decision) {
+      check(
+        await sb.from("recurring").upsert(
+          {
+            household_id: householdId,
+            merchant: charge.key,
+            status: decision.status,
+            interval: charge.interval,
+            avg_amount: toNumeric(charge.avgCents),
+            last_amount: toNumeric(charge.lastCents),
+            next_expected: charge.nextExpected,
+          },
+          { onConflict: "household_id,merchant" },
+        ),
+      );
     },
 
     async signOut() {

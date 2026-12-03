@@ -1,4 +1,5 @@
-import type { Account, Area, BankConnection, Category, CategoryRule, ImportBatch, Transaction } from "../types";
+import type { Account, Area, BankConnection, Category, CategoryRule, ImportBatch, RecurringDecision, Transaction } from "../types";
+import type { RecurringCharge } from "../detect/recurring";
 
 // Where the data lives. The provider keeps state in memory and updates it
 // optimistically; a backend loads it and persists each change.
@@ -13,6 +14,7 @@ export interface LoadedData {
   transactions: Transaction[];
   batches: ImportBatch[];
   connections: BankConnection[];
+  recurring: Record<string, RecurringDecision>;
   memberName: string | null;
 }
 
@@ -27,6 +29,7 @@ export interface Backend {
   insertImport(batch: ImportBatch, txs: Transaction[], account: Account | null): Promise<void>;
   upsertAccount(account: Account): Promise<void>;
   renameAccount(id: string, name: string): Promise<void>;
+  setRecurring(charge: RecurringCharge, decision: RecurringDecision): Promise<void>;
   signOut(): Promise<void>;
 }
 
