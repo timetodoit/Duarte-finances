@@ -1,6 +1,11 @@
-import { ComingSoon } from "@/components/ComingSoon";
-import { pt } from "@/lib/i18n/pt";
+import { Suspense } from "react";
+import { Loading } from "@/components/ui";
+import { OrcamentosView } from "./OrcamentosView";
 
 export default function OrcamentosPage() {
-  return <ComingSoon title={pt.nav.orcamentos} body={pt.placeholder.orcamentos} version="v2" />;
+  return (
+    <Suspense fallback={<Loading />}>
+      <OrcamentosView />
+    </Suspense>
+  );
 }

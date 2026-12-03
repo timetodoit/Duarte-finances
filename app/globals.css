@@ -12,6 +12,7 @@
   --accent-soft: #e6effb;
   --pos: #006c10;
   --warn: #b25e00;
+  --neg: #c4302b;
   --bar: #257de0;
   --bar-muted: #c2c2c2;
 }
@@ -29,6 +30,7 @@
     --accent-soft: #16263b;
     --pos: #53c556;
     --warn: #f0a24a;
+    --neg: #ff6b63;
     --bar: #338ced;
     --bar-muted: #474747;
   }
@@ -45,6 +47,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-pos: var(--pos);
   --color-warn: var(--warn);
+  --color-neg: var(--neg);
   --font-sans: var(--font-geist-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 

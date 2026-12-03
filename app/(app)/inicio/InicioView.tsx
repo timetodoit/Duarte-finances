@@ -8,6 +8,8 @@ import { pt } from "@/lib/i18n/pt";
 import { AnimatedMoney, Card, PageHeader, SectionTitle } from "@/components/ui";
 import { EditTransactionSheet, TransactionRow, accountShortName } from "@/components/transactions";
 import { detectRecurring } from "@/lib/detect/recurring";
+import { budgetStatuses, monthElapsed } from "@/lib/budgets";
+import { BudgetRow } from "@/components/budgets";
 import type { Category, Transaction } from "@/lib/types";
 
 const t = pt.inicio;
@@ -78,6 +80,8 @@ export function InicioView() {
           </Link>
         </Card>
 
+        <BudgetsCard month={month} today={ref} />
+
         <Card className="flex items-center gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-2 text-lg" aria-hidden>
             {uncategorised ? "❔" : "✓"}
@@ -139,6 +143,50 @@ export function InicioView() {
 
       {selected && <EditTransactionSheet key={selected.id} tx={selected} onClose={() => setSelectedId(null)} />}
     </>
+  );
+}
+
+/** This month's budgets, the closest to the limit first (CLAUDE.md §11). */
+function BudgetsCard({ month, today }: { month: string; today: string }) {
+  const store = useFinance();
+  const statuses = useMemo(
+    () => budgetStatuses(store.budgets, store.transactions, store.categories, month),
+    [store.budgets, store.transactions, store.categories, month],
+  );
+  const tb = pt.budgets;
+  if (statuses.length === 0) {
+    return (
+      <Card className="flex items-center gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-surface-2 text-lg" aria-hidden>
+          🎯
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">{tb.title}</div>
+          <div className="text-sm text-ink-2">{tb.homeEmpty}</div>
+        </div>
+        <Link href="/orcamentos?novo=1" className="shrink-0 rounded-xl bg-accent-soft px-3 py-2 text-sm font-semibold text-accent">
+          {tb.homeCta}
+        </Link>
+      </Card>
+    );
+  }
+  const shown = statuses.slice(0, 4);
+  return (
+    <section>
+      <SectionTitle action={<Link href="/orcamentos" className="text-sm font-medium text-accent">{pt.common.seeAll}</Link>}>
+        {tb.homeTitle(formatMonth(month).split(" ")[0].toLowerCase())}
+      </SectionTitle>
+      <div className="divide-y divide-line rounded-2xl bg-surface px-3">
+        {shown.map((s) => (
+          <Link key={s.budget.id} href="/orcamentos" className="block">
+            <BudgetRow status={s} elapsed={monthElapsed(month, today)} compact />
+          </Link>
+        ))}
+      </div>
+      {statuses.length > shown.length && (
+        <p className="mt-1 text-right text-xs text-ink-2">{tb.homeMore(statuses.length - shown.length)}</p>
+      )}
+    </section>
   );
 }
 

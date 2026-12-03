@@ -1,7 +1,7 @@
 "use client";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Account, Area, BankConnection, Category, CategoryRule, ImportBatch, RecurringDecision, Transaction } from "../types";
+import type { Account, Area, BankConnection, Budget, Category, CategoryRule, ImportBatch, RecurringDecision, Transaction } from "../types";
 import type { Backend, LoadedData } from "./backend";
 
 // Row <-> domain mapping. Money: numeric(12,2) in the DB, integer cents here.
@@ -78,6 +78,15 @@ const mapConnection = (r: Row): BankConnection => ({
   lastError: (r.last_error as string) ?? null,
 });
 
+const mapBudget = (r: Row): Budget => ({
+  id: r.id as string,
+  scope: r.scope as Budget["scope"],
+  categoryId: (r.category_id as string) ?? null,
+  areaId: (r.area_id as string) ?? null,
+  amountCents: toCents(r.amount as number),
+  createdAt: r.created_at as string,
+});
+
 const mapBatch = (r: Row): ImportBatch => ({
   id: r.id as string,
   accountId: r.account_id as string,
@@ -118,7 +127,7 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
       const { data: auth } = await sb.auth.getUser();
       const member = check(await sb.from("members").select("household_id, display_name").eq("user_id", auth.user?.id ?? "").maybeSingle());
       householdId = (member.data?.household_id as string) ?? null;
-      const [accounts, categories, areas, rules, batches, connections, recurring, transactions] = await Promise.all([
+      const [accounts, categories, areas, rules, batches, connections, recurring, budgets, transactions] = await Promise.all([
         sb.from("accounts").select("*").order("created_at").then(check),
         sb.from("categories").select("*").order("created_at").then(check),
         sb.from("areas").select("*").order("sort").then(check),
@@ -126,6 +135,7 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
         sb.from("import_batches").select("*").order("created_at", { ascending: false }).limit(20).then(check),
         sb.from("bank_connections").select("id, aspsp_name, status, valid_until, last_synced_at, last_error").order("created_at").then(check),
         sb.from("recurring").select("merchant, status, updated_at").then(check),
+        sb.from("budgets").select("id, scope, category_id, area_id, amount, created_at").order("created_at").then(check),
         allTransactions(),
       ]);
       return {
@@ -138,6 +148,7 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
         recurring: Object.fromEntries(
           (recurring.data ?? []).map((r: Row) => [r.merchant as string, { status: r.status as RecurringDecision["status"], changedAt: r.updated_at as string }]),
         ),
+        budgets: (budgets.data ?? []).map(mapBudget),
         transactions,
         memberName: (member.data?.display_name as string) ?? null,
       };
@@ -264,6 +275,24 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
           { onConflict: "household_id,merchant" },
         ),
       );
+    },
+
+    async upsertBudget(b) {
+      check(
+        await sb.from("budgets").upsert({
+          id: b.id,
+          household_id: householdId,
+          scope: b.scope,
+          category_id: b.scope === "category" ? b.categoryId : null,
+          area_id: b.scope === "area" ? b.areaId : null,
+          amount: toNumeric(b.amountCents),
+          period: "month",
+        }),
+      );
+    },
+
+    async deleteBudget(id) {
+      check(await sb.from("budgets").delete().eq("id", id));
     },
 
     async signOut() {

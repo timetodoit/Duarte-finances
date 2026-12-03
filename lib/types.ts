@@ -98,3 +98,15 @@ export interface RecurringDecision {
   status: RecurringStatus;
   changedAt: string;
 }
+
+export type BudgetScope = "category" | "area";
+
+/** Monthly spending limit for a category (its subcategories included) or an area. */
+export interface Budget {
+  id: string;
+  scope: BudgetScope;
+  categoryId: string | null;
+  areaId: string | null;
+  amountCents: number;
+  createdAt: string;
+}

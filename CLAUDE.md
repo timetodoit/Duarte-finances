@@ -142,7 +142,7 @@ Cada movimento tem **categoria** (o quê) e **área** (para quem/onde). Ex.: Com
 *Feito quando*: importamos 3 meses de CSV, ≥80% dos movimentos ficam categorizados e o resumo mensal bate certo com o extrato.
 
 ### v2 — planeamento e alertas
-- [ ] **Orçamentos** por categoria ou área, com alerta aos 80% e 100%
+- [x] **Orçamentos** por categoria ou área, com alerta aos 80% e 100% — alertas gerados em SQL (`check_budget_alerts`, trigger em `transactions`/`budgets`); o push fica com as notificações
 - [x] **Subscrições**: deteção (mesmo comerciante, valor ±10%, intervalo regular, ≥3 ocorrências) e alerta de aumento de preço (>5%) — no ecrã e no Início; push fica com as notificações
 - [ ] **Objetivos de poupança** com progresso
 - [ ] **Crédito habitação**: capital em dívida, prestação, taxa, prestações pagas ligadas aos movimentos

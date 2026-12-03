@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { Account, Area, Category, CategoryRule, ImportBatch, RecurringStatus, Transaction } from "../types";
+import type { Account, Area, Budget, Category, CategoryRule, ImportBatch, RecurringStatus, Transaction } from "../types";
 import type { RecurringCharge } from "../detect/recurring";
 import { AREAS, CATEGORIES, SEED_RULES } from "../data/seed";
 import { buildMockData } from "../data/mock";
@@ -44,6 +44,9 @@ export interface FinanceStore extends State {
   addAccount(a: Pick<Account, "name" | "bankName" | "ibanLast4" | "type">): void;
   renameAccount(id: string, name: string): void;
   setRecurringStatus(charge: RecurringCharge, status: RecurringStatus): void;
+  /** Create (no id) or update a budget. */
+  saveBudget(b: Omit<Budget, "id" | "createdAt"> & { id?: string }): void;
+  deleteBudget(id: string): void;
   reset(): Promise<void>;
   signOut(): Promise<void>;
   /** Re-read everything from the backend (after a bank sync). */
@@ -55,7 +58,7 @@ const Ctx = createContext<FinanceStore | null>(null);
 
 async function freshMockState(): Promise<State> {
   const { accounts, transactions } = await buildMockData();
-  return { accounts, transactions, rules: SEED_RULES, batches: [], connections: [], recurring: {}, categories: CATEGORIES, areas: AREAS, memberName: null };
+  return { accounts, transactions, rules: SEED_RULES, batches: [], connections: [], recurring: {}, budgets: [], categories: CATEGORIES, areas: AREAS, memberName: null };
 }
 
 const mockBackend: Backend = {
@@ -63,7 +66,7 @@ const mockBackend: Backend = {
   async load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, connections: [], recurring: {}, ...JSON.parse(raw) };
+      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, connections: [], recurring: {}, budgets: [], ...JSON.parse(raw) };
     } catch {
       // storage blocked or corrupt: fall back to fresh test data
     }
@@ -78,6 +81,8 @@ const mockBackend: Backend = {
   async upsertAccount() {},
   async renameAccount() {},
   async setRecurring() {},
+  async upsertBudget() {},
+  async deleteBudget() {},
   async signOut() {},
 };
 
@@ -114,8 +119,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!state || backend.kind !== "mock") return;
     try {
-      const { accounts, transactions, rules, batches, recurring } = state;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ accounts, transactions, rules, batches, recurring }));
+      const { accounts, transactions, rules, batches, recurring, budgets } = state;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ accounts, transactions, rules, batches, recurring, budgets }));
     } catch {
       // private mode / quota: keep working in memory
     }
@@ -274,6 +279,34 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     [state, backend, persist],
   );
 
+  const saveBudget = useCallback<FinanceStore["saveBudget"]>(
+    (b) => {
+      if (!state) return;
+      const existing = b.id ? state.budgets.find((x) => x.id === b.id) : undefined;
+      const budget: Budget = {
+        id: existing?.id ?? newId(),
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+        scope: b.scope,
+        categoryId: b.scope === "category" ? b.categoryId : null,
+        areaId: b.scope === "area" ? b.areaId : null,
+        amountCents: b.amountCents,
+      };
+      const budgets = existing ? state.budgets.map((x) => (x.id === budget.id ? budget : x)) : [...state.budgets, budget];
+      setState({ ...state, budgets });
+      persist(backend.upsertBudget(budget));
+    },
+    [state, backend, persist],
+  );
+
+  const deleteBudget = useCallback<FinanceStore["deleteBudget"]>(
+    (id) => {
+      if (!state) return;
+      setState({ ...state, budgets: state.budgets.filter((b) => b.id !== id) });
+      persist(backend.deleteBudget(id));
+    },
+    [state, backend, persist],
+  );
+
   const reset = useCallback(async () => {
     if (backend.kind === "mock") setState(await freshMockState());
   }, [backend]);
@@ -289,7 +322,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [backend]);
 
   const value = useMemo<FinanceStore>(() => {
-    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], connections: [], recurring: {}, categories: [], areas: [], memberName: null };
+    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], connections: [], recurring: {}, budgets: [], categories: [], areas: [], memberName: null };
     return {
       ...s,
       ready: state !== null,
@@ -308,12 +341,14 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       addAccount,
       renameAccount,
       setRecurringStatus,
+      saveBudget,
+      deleteBudget,
       reset,
       signOut,
       reload,
       dismissSyncError: () => setSyncError(null),
     };
-  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, renameAccount, setRecurringStatus, reset, signOut, reload]);
+  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, renameAccount, setRecurringStatus, saveBudget, deleteBudget, reset, signOut, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
