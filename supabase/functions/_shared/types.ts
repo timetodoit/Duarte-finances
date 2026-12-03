@@ -5,7 +5,7 @@
 
 export type ISODate = string;
 
-export type CategoryKind = "expense" | "income" | "transfer";
+export type CategoryKind = "expense" | "income" | "transfer" | "investment";
 export type CategorisedBy = "rule" | "user" | "claude";
 export type MatchField = "merchant" | "description_raw";
 export type MatchType = "contains" | "regex" | "equals";
@@ -16,11 +16,12 @@ export interface Account {
   name: string;
   bankName: string;
   ibanLast4: string;
-  type: "checking" | "savings";
+  type: "checking" | "savings" | "card";
   currency: "EUR";
   balanceCents: number;
   balanceAt: ISODate;
   provider: "csv" | "enable_banking";
+  connectionId?: string | null;
 }
 
 export interface Category {

@@ -93,6 +93,9 @@ describe("merchant", () => {
     ["TRF.IMED. P/ Quinta Alegre Jardim Inf Unip Ld-E3", "TRF P/ QUINTA ALEGRE JARDIM INF UNIP LD-E3"],
     ["TRF MBWAY P/XXXXX0668", "MB WAY P/XXXXX0668"],
     ["COMPRA 7572 LUSOPONTE S.A.", "LUSOPONTE"],
+    // Santander credit card
+    ["COMPRA TPA 0099 PRIMARK ALMADA NTRO COMERC", "PRIMARK ALMADA NTRO COMERC"],
+    ["COMPRA MBW 0099 ALTICE PAY, S.A LISBOA", "ALTICE PAY"],
     ["Ativ Extra Out Beatriz Pire-E39324183", "ATIV EXTRA OUT BEATRIZ PIRE"],
   ])("%s -> %s", (raw, m) => expect(extractMerchant(raw)).toBe(m));
 });

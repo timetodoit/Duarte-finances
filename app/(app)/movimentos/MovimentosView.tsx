@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { useFinance } from "@/lib/store/store";
 import { EMPTY_FILTERS, activeFilterCount, filterTransactions, type TxFilters } from "@/lib/filters";
 import { pt } from "@/lib/i18n/pt";
+import { formatShortDate } from "@/lib/format";
 import { Button, Money, PageHeader, Sheet } from "@/components/ui";
 import { AreaPicker, CategorySelect, EditTransactionSheet, TransactionList } from "@/components/transactions";
 import type { Transaction } from "@/lib/types";
@@ -19,6 +20,7 @@ function initialFilters(params: URLSearchParams): TxFilters {
     areaId: params.get("area") ?? "",
     from: params.get("de") ?? "",
     to: params.get("ate") ?? "",
+    kind: params.get("tipo") ?? "",
   };
 }
 
@@ -83,6 +85,17 @@ export function MovimentosView() {
             {t.total}: <Money cents={total} className="font-medium" />
           </span>
         </div>
+        {filters.kind && (
+          <div className="mt-2 flex items-center justify-between rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">
+            <span>
+              {t.filter.kinds[filters.kind] ?? filters.kind}
+              {filters.from && filters.to ? ` · ${formatShortDate(filters.from)} – ${formatShortDate(filters.to)}` : ""}
+            </span>
+            <button className="font-semibold" onClick={() => setFilters((f) => ({ ...f, kind: "", from: "", to: "" }))}>
+              {pt.common.clear}
+            </button>
+          </div>
+        )}
         {filters.categoryId === "none" && (
           <div className="mt-2 flex items-center justify-between rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">
             <span>{t.filter.onlyUncategorised}</span>
@@ -125,6 +138,18 @@ export function MovimentosView() {
         }
       >
         <div className="space-y-4">
+          <div>
+            <label htmlFor="f-kind" className="mb-1.5 block text-sm font-medium">
+              {t.filter.kind}
+            </label>
+            <select id="f-kind" className="field" value={draft.kind} onChange={(e) => set("kind")(e.target.value)}>
+              {Object.entries(t.filter.kinds).map(([k, label]) => (
+                <option key={k || "all"} value={k}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
           <div>
             <label htmlFor="f-account" className="mb-1.5 block text-sm font-medium">
               {t.filter.account}

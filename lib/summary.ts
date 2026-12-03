@@ -8,7 +8,8 @@ export interface MonthTotals {
   month: MonthKey;
   spentCents: number; // positive number
   incomeCents: number;
-  savedCents: number; // income - spent
+  savedCents: number; // income - spent (what stayed; part of it may be invested)
+  investedCents: number; // moved to investments (not spending)
 }
 
 export interface GroupRow {
@@ -19,7 +20,7 @@ export interface GroupRow {
   count: number;
 }
 
-function kindOf(tx: Transaction, catById: Map<string, Category>) {
+export function kindOf(tx: Transaction, catById: Map<string, Category>) {
   if (!tx.categoryId) return tx.amountCents < 0 ? "expense" : "income";
   return catById.get(tx.categoryId)?.kind ?? "expense";
 }
@@ -35,14 +36,16 @@ export function monthTotals(txs: Transaction[], categories: Category[], month: M
   const catById = new Map(categories.map((c) => [c.id, c]));
   let spent = 0;
   let income = 0;
+  let invested = 0;
   for (const tx of txs) {
     if (monthKey(tx.bookedAt) !== month) continue;
     const kind = kindOf(tx, catById);
     if (kind === "transfer") continue;
-    if (kind === "income") income += tx.amountCents;
+    if (kind === "investment") invested -= tx.amountCents; // money out to investments counts positive
+    else if (kind === "income") income += tx.amountCents;
     else spent -= tx.amountCents; // refunds in an expense category reduce spending
   }
-  return { month, spentCents: spent, incomeCents: income, savedCents: income - spent };
+  return { month, spentCents: spent, incomeCents: income, savedCents: income - spent, investedCents: invested };
 }
 
 export function monthlySeries(txs: Transaction[], categories: Category[], endMonth: MonthKey, months: number): MonthTotals[] {

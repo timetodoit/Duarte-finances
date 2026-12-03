@@ -10,9 +10,10 @@ export interface TxFilters {
   to: string;
   min: string; // euros, absolute value
   max: string;
+  kind: string; // "" | "expense" | "income" | "investment" | "transfer"
 }
 
-export const EMPTY_FILTERS: TxFilters = { q: "", accountId: "", categoryId: "", areaId: "", from: "", to: "", min: "", max: "" };
+export const EMPTY_FILTERS: TxFilters = { q: "", accountId: "", categoryId: "", areaId: "", from: "", to: "", min: "", max: "", kind: "" };
 
 function euroToCents(s: string): number | null {
   const n = Number(s.replace(",", "."));
@@ -20,7 +21,7 @@ function euroToCents(s: string): number | null {
 }
 
 export function activeFilterCount(f: TxFilters): number {
-  return (["accountId", "categoryId", "areaId", "from", "to", "min", "max"] as const).filter((k) => f[k]).length;
+  return (["accountId", "categoryId", "areaId", "from", "to", "min", "max", "kind"] as const).filter((k) => f[k]).length;
 }
 
 export function filterTransactions(txs: Transaction[], f: TxFilters, categories: Category[]): Transaction[] {
@@ -31,7 +32,11 @@ export function filterTransactions(txs: Transaction[], f: TxFilters, categories:
     f.categoryId && f.categoryId !== "none"
       ? new Set([f.categoryId, ...categories.filter((c) => c.parentId === f.categoryId).map((c) => c.id)])
       : null;
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  const kindOf = (t: Transaction) =>
+    (t.categoryId ? catById.get(t.categoryId)?.kind : undefined) ?? (t.amountCents < 0 ? "expense" : "income");
   return txs.filter((t) => {
+    if (f.kind && kindOf(t) !== f.kind) return false;
     if (f.accountId && t.accountId !== f.accountId) return false;
     if (f.categoryId === "none" ? t.categoryId !== null : catIds && !catIds.has(t.categoryId ?? "")) return false;
     if (f.areaId === "none" ? t.areaId !== null : f.areaId && t.areaId !== f.areaId) return false;

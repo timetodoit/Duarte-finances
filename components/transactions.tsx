@@ -93,6 +93,7 @@ export function CategorySelect({
   const groups = [
     { kind: "expense", label: "Despesas" },
     { kind: "income", label: "Receitas" },
+    { kind: "investment", label: "Investimentos" },
     { kind: "transfer", label: "Transferências" },
   ] as const;
   return (

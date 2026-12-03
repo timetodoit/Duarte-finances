@@ -48,6 +48,7 @@ export function ResumoView() {
   const prevTotals = series[series.length - 2];
   const max = Math.max(1, ...rows.map((r) => r.spentCents));
   const latestMonth = store.transactions[0] ? monthKey(store.transactions[0].bookedAt) : month;
+  const movesHref = (kind: string) => `/movimentos?tipo=${kind}&de=${month}-01&ate=${lastDay(month)}`;
 
   return (
     <>
@@ -68,15 +69,18 @@ export function ResumoView() {
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
-          <Tile label={t.spent}>
+        <div className="grid grid-cols-2 gap-2">
+          <Tile label={t.spent} href={movesHref("expense")}>
             <AnimatedMoney cents={totals.spentCents} />
           </Tile>
-          <Tile label={t.received}>
+          <Tile label={t.received} href={movesHref("income")}>
             <AnimatedMoney cents={totals.incomeCents} />
           </Tile>
           <Tile label={t.saved}>
             <AnimatedMoney cents={totals.savedCents} className={totals.savedCents >= 0 ? "text-pos" : "text-warn"} />
+          </Tile>
+          <Tile label={t.invested} href={movesHref("investment")} hint={t.investedHint}>
+            <AnimatedMoney cents={totals.investedCents} />
           </Tile>
         </div>
         {prevTotals && (
@@ -113,12 +117,23 @@ export function ResumoView() {
   );
 }
 
-function Tile({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-2xl bg-surface p-3">
-      <div className="text-xs text-ink-2">{label}</div>
-      <div className="mt-1 text-[15px] leading-tight font-semibold sm:text-lg">{children}</div>
-    </div>
+function Tile({ label, children, href, hint }: { label: string; children: React.ReactNode; href?: string; hint?: string }) {
+  const body = (
+    <>
+      <div className="flex items-center justify-between text-xs text-ink-2">
+        <span>{label}</span>
+        {href && <span aria-hidden>›</span>}
+      </div>
+      <div className="mt-1 text-lg leading-tight font-semibold">{children}</div>
+      {hint && <div className="mt-1 text-[10px] leading-tight text-ink-2">{hint}</div>}
+    </>
+  );
+  return href ? (
+    <Link href={href} className="block rounded-2xl bg-surface p-3 transition active:scale-[0.98]" aria-label={`${label} · ${t.tapToSee}`}>
+      {body}
+    </Link>
+  ) : (
+    <div className="rounded-2xl bg-surface p-3">{body}</div>
   );
 }
 

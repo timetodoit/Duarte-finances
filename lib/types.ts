@@ -4,7 +4,7 @@
 
 export type ISODate = string;
 
-export type CategoryKind = "expense" | "income" | "transfer";
+export type CategoryKind = "expense" | "income" | "transfer" | "investment";
 export type CategorisedBy = "rule" | "user" | "claude";
 export type MatchField = "merchant" | "description_raw";
 export type MatchType = "contains" | "regex" | "equals";

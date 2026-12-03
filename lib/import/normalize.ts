@@ -10,7 +10,7 @@ export function normalizeText(s: string): string {
 
 // Bank-side prefixes that are not part of the merchant name.
 const PREFIXES = [
-  /^COMPRA( ELEC| INTERNACIONAL| ESTRANG(EIRO)?)? \d{4} /,
+  /^COMPRA( ELEC| INTERNACIONAL| ESTRANG(EIRO)?| TPA| MBW)? \d{4} /,
   /^DEBITO DIRETO-/,
   /^CARREG(AMENTO)? \w+ \d{4} /,
   /^COMPRA /,
@@ -58,5 +58,7 @@ export function extractMerchant(descriptionRaw: string): string {
   s = s.replace(/\s+\d{4,}$/, "");
   const words = s.split(" ");
   while (words.length > 1 && LOCATIONS.has(words[words.length - 1])) words.pop();
-  return words.join(" ").trim() || normalizeText(descriptionRaw);
+  // Suffixes can also sit before the location: "ALTICE PAY, S.A LISBOA"
+  const out = words.join(" ").replace(/[,\s]+(LDA?|S\.?A|UNIP(ESSOAL)?)\.?$/, "").replace(/[,.\s]+$/, "").trim();
+  return out || normalizeText(descriptionRaw);
 }

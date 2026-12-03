@@ -12,7 +12,7 @@
 // ids are kept in Vault (bank_store_session / bank_get_session).
 
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { extractMerchant } from "../_shared/normalize.ts";
+import { extractMerchant, normalizeText } from "../_shared/normalize.ts";
 import { hashKey, sha256Hex } from "../_shared/hash.ts";
 import { evaluateRules, isLocked, sortRules } from "../_shared/engine.ts";
 import type { CategoryRule } from "../_shared/types.ts";
@@ -175,6 +175,7 @@ interface AccountRow {
   id: string;
   household_id: string;
   external_id: string;
+  type: string;
 }
 
 async function syncAccount(acc: AccountRow, rules: CategoryRule[]) {
@@ -203,7 +204,6 @@ async function syncAccount(acc: AccountRow, rules: CategoryRule[]) {
     .from("transactions")
     .select("booked_at")
     .eq("account_id", acc.id)
-    .not("external_id", "is", null)
     .order("booked_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -234,7 +234,8 @@ async function syncAccount(acc: AccountRow, rules: CategoryRule[]) {
   const booked = raw.filter((t) => !t.status || t.status === "BOOK");
   const rows = booked
     .map((t) => {
-      const bookedAt = t.booking_date ?? t.value_date ?? t.transaction_date;
+      // Cards: booking_date is the statement/sync day; the purchase day is transaction_date.
+      const bookedAt = acc.type === "card" ? t.transaction_date ?? t.value_date ?? t.booking_date : t.booking_date ?? t.value_date ?? t.transaction_date;
       if (!bookedAt) return null;
       const cents = toCents(t.transaction_amount.amount);
       const negative = t.credit_debit_indicator ? t.credit_debit_indicator === "DBIT" : String(t.transaction_amount.amount).trim().startsWith("-");
@@ -254,6 +255,20 @@ async function syncAccount(acc: AccountRow, rules: CategoryRule[]) {
     const { data } = await admin.from("transactions").select("external_id").eq("account_id", acc.id).in("external_id", ext.slice(i, i + 200));
     (data ?? []).forEach((d) => known.add(d.external_id));
   }
+  // Rows without a bank id (e.g. card movements): the same purchase can come
+  // back with another date. Per amount+description, only insert how many more
+  // the bank shows than we already hold around this window.
+  const contentKey = (amountCents: number, desc: string) => `${amountCents}|${normalizeText(desc)}`;
+  const holdCount = new Map<string, number>();
+  if (rows.some((r) => !r.externalId)) {
+    const since = daysAgo(3, new Date(rows.reduce((m, r) => (r.bookedAt < m ? r.bookedAt : m), rows[0]?.bookedAt ?? isoDate(new Date()))));
+    const { data: held } = await admin.from("transactions").select("amount, description_raw").eq("account_id", acc.id).is("external_id", null).gte("booked_at", since);
+    for (const h of held ?? []) {
+      const k = contentKey(Math.round(Number(h.amount) * 100), h.description_raw);
+      holdCount.set(k, (holdCount.get(k) ?? 0) + 1);
+    }
+  }
+
   const seen = new Map<string, number>();
   const sorted = sortRules(rules);
   const fresh = [];
@@ -262,6 +277,14 @@ async function syncAccount(acc: AccountRow, rules: CategoryRule[]) {
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     if (r.externalId && known.has(r.externalId)) continue;
+    if (!r.externalId) {
+      const k = contentKey(r.amountCents, r.descriptionRaw);
+      const left = holdCount.get(k) ?? 0;
+      if (left > 0) {
+        holdCount.set(k, left - 1);
+        continue;
+      }
+    }
     const merchant = extractMerchant(r.descriptionRaw);
     const { categoryId, areaId } = evaluateRules(sorted, { merchant, descriptionRaw: r.descriptionRaw });
     fresh.push({
@@ -326,16 +349,34 @@ async function ensureAccounts(conn: { id: string; household_id: string; aspsp_na
       type,
       currency: info.currency ?? "EUR",
     };
-    const { data: existing } = await admin.from("accounts").select("id").eq("household_id", conn.household_id).eq("external_id", uid).maybeSingle();
-    // Otherwise re-use an account created by hand with the same last 4 digits.
-    const { data: manual } =
-      !existing && row.iban_last4
-        ? await admin.from("accounts").select("id").eq("household_id", conn.household_id).eq("iban_last4", row.iban_last4).is("external_id", null).maybeSingle()
-        : { data: null };
-    const target = existing ?? manual;
-    const { error } = target
-      ? await admin.from("accounts").update({ connection_id: conn.id, external_id: uid, bank_name: bankName, ...(manual ? { name, type } : {}) }).eq("id", target.id)
-      : await admin.from("accounts").insert(row);
+    // Account uids differ per login/session: recognise the same account by a
+    // stable identity (identification_hash, else the IBAN) or its last 4 digits.
+    const cleanIban = iban.replace(/\s/g, "").toUpperCase();
+    const identity: string | null = info.identification_hash ?? (cleanIban ? `iban:${await sha256Hex(cleanIban)}` : null);
+    const find = async (col: string, val: string | null) =>
+      val
+        ? (await admin.from("accounts").select("id, connection_id, external_id").eq("household_id", conn.household_id).eq(col, val).limit(1).maybeSingle()).data
+        : null;
+    const target =
+      (await find("external_id", uid)) ??
+      (await find("bank_identity", identity)) ??
+      (row.iban_last4
+        ? (await admin.from("accounts").select("id, connection_id, external_id").eq("household_id", conn.household_id).eq("iban_last4", row.iban_last4).eq("type", type).limit(1).maybeSingle()).data
+        : // Cards have no IBAN: same product name and type at the same bank.
+          (await admin.from("accounts").select("id, connection_id, external_id").eq("household_id", conn.household_id).is("iban_last4", null).eq("type", type).eq("name", name).limit(1).maybeSingle()).data);
+
+    let error;
+    if (!target) {
+      ({ error } = await admin.from("accounts").insert({ ...row, bank_identity: identity }));
+    } else if (target.connection_id && target.connection_id !== conn.id && target.external_id) {
+      // Already synced through another login: keep it there, just remember the identity.
+      ({ error } = await admin.from("accounts").update({ bank_identity: identity }).eq("id", target.id));
+    } else {
+      ({ error } = await admin
+        .from("accounts")
+        .update({ connection_id: conn.id, external_id: uid, bank_name: bankName, bank_identity: identity, ...(target.external_id ? {} : { name, type }) })
+        .eq("id", target.id));
+    }
     if (error) throw new Error(`accounts: ${error.message}`);
   }
 }
@@ -343,7 +384,7 @@ async function ensureAccounts(conn: { id: string; household_id: string; aspsp_na
 async function syncConnection(conn: { id: string; household_id: string; aspsp_name?: string | null }, session?: any) {
   const { count } = await admin.from("accounts").select("id", { count: "exact", head: true }).eq("connection_id", conn.id);
   if (session || !count) await ensureAccounts(conn, session);
-  const { data: accounts } = await admin.from("accounts").select("id, household_id, external_id").eq("connection_id", conn.id).not("external_id", "is", null);
+  const { data: accounts } = await admin.from("accounts").select("id, household_id, external_id, type").eq("connection_id", conn.id).not("external_id", "is", null);
   const rules = await loadRules(conn.household_id);
   let fetched = 0;
   let inserted = 0;
@@ -501,6 +542,33 @@ async function recategorise(caller: Caller) {
   return { total, changed };
 }
 
+/** Diagnostics (cron secret only): which date/id fields the bank sends, no amounts or texts. */
+async function inspect() {
+  const { data: accounts } = await admin.from("accounts").select("id, name, type, external_id").not("external_id", "is", null);
+  const out = [];
+  for (const a of accounts ?? []) {
+    try {
+      const page = await eb<{ transactions: any[] }>("GET", `/accounts/${a.external_id}/transactions?date_from=${daysAgo(60)}`);
+      out.push({
+        account: a.name,
+        type: a.type,
+        count: page.transactions?.length ?? 0,
+        sample: (page.transactions ?? []).slice(0, 4).map((t) => ({
+          booking_date: t.booking_date ?? null,
+          value_date: t.value_date ?? null,
+          transaction_date: t.transaction_date ?? null,
+          status: t.status ?? null,
+          has_entry_reference: Boolean(t.entry_reference),
+          has_transaction_id: Boolean(t.transaction_id),
+        })),
+      });
+    } catch (e) {
+      out.push({ account: a.name, error: (e as Error).message.slice(0, 200) });
+    }
+  }
+  return { accounts: out };
+}
+
 async function remove(caller: Extract<Caller, { kind: "member" }>, connectionId: string) {
   const { data: conn } = await admin.from("bank_connections").select("id, household_id").eq("id", connectionId).maybeSingle();
   if (!conn || conn.household_id !== caller.householdId) throw new HttpError(404, "ligação não encontrada");
@@ -521,6 +589,7 @@ Deno.serve(async (req) => {
     const action = body.action as string;
     if (action === "sync") return json(req, await sync(caller));
     if (action === "recategorise") return json(req, await recategorise(caller));
+    if (action === "inspect" && caller.kind === "cron") return json(req, await inspect());
     if (caller.kind !== "member") throw new HttpError(403, "forbidden");
     if (action === "aspsps") return json(req, { aspsps: await listAspsps() });
     if (action === "start") return json(req, await start(caller, String(body.aspsp ?? "")));
