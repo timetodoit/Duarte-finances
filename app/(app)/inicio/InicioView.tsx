@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useFinance } from "@/lib/store/store";
-import { addMonths, formatMonth, formatPercent, monthKey, todayISO } from "@/lib/format";
+import { addMonths, formatMoney, formatMonth, formatPercent, formatShortDate, monthKey, todayISO } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
 import { AnimatedMoney, Card, PageHeader, SectionTitle } from "@/components/ui";
-import { EditTransactionSheet, TransactionRow } from "@/components/transactions";
+import { EditTransactionSheet, TransactionRow, accountShortName } from "@/components/transactions";
 import type { Category, Transaction } from "@/lib/types";
 
 const t = pt.inicio;
@@ -105,6 +105,8 @@ export function InicioView() {
         </section>
         )}
 
+        <BalancesCard />
+
         <Card className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-sm font-medium">{t.lastImport}</div>
@@ -134,5 +136,39 @@ export function InicioView() {
 
       {selected && <EditTransactionSheet key={selected.id} tx={selected} onClose={() => setSelectedId(null)} />}
     </>
+  );
+}
+
+/** Small, collapsible list of account balances (not a headline number). */
+function BalancesCard() {
+  const store = useFinance();
+  const [open, setOpen] = useState(true);
+  const accounts = store.accounts.filter((a) => a.balanceAt);
+  if (accounts.length === 0) return null;
+  const latest = accounts.map((a) => a.balanceAt).sort().at(-1)!;
+  const hasCard = accounts.some((a) => a.type === "card");
+  return (
+    <Card className="py-3">
+      <button className="flex w-full items-center justify-between text-sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <span className="font-medium text-ink-2">{t.balances}</span>
+        <span className="text-xs text-accent">{open ? t.hide : t.show}</span>
+      </button>
+      {open && (
+        <>
+          <ul className="mt-2 space-y-1.5 text-sm">
+            {accounts.map((a) => (
+              <li key={a.id} className="flex items-center justify-between gap-3">
+                <span className="truncate text-ink-2">{accountShortName(a)}</span>
+                <span className="tabular font-medium">{formatMoney(a.balanceCents)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] text-ink-2">
+            {t.balancesAt(formatShortDate(latest))}
+            {hasCard ? ` · ${t.cardBalanceNote}` : ""}
+          </p>
+        </>
+      )}
+    </Card>
   );
 }
