@@ -146,7 +146,6 @@ function BalancesCard() {
   const accounts = store.accounts.filter((a) => a.balanceAt);
   if (accounts.length === 0) return null;
   const latest = accounts.map((a) => a.balanceAt).sort().at(-1)!;
-  const hasCard = accounts.some((a) => a.type === "card");
   return (
     <Card className="py-3">
       <button className="flex w-full items-center justify-between text-sm" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
@@ -158,14 +157,16 @@ function BalancesCard() {
           <ul className="mt-2 space-y-1.5 text-sm">
             {accounts.map((a) => (
               <li key={a.id} className="flex items-center justify-between gap-3">
-                <span className="truncate text-ink-2">{accountShortName(a)}</span>
-                <span className="tabular font-medium">{formatMoney(a.balanceCents)}</span>
+                <span className="truncate text-ink-2">
+                  {accountShortName(a)}
+                  {a.type === "card" && <span className="text-[11px]"> · {t.cardAvailable}</span>}
+                </span>
+                <span className={`tabular font-medium ${a.type === "card" ? "text-ink-2" : ""}`}>{formatMoney(a.balanceCents)}</span>
               </li>
             ))}
           </ul>
           <p className="mt-2 text-[11px] text-ink-2">
             {t.balancesAt(formatShortDate(latest))}
-            {hasCard ? ` · ${t.cardBalanceNote}` : ""}
           </p>
         </>
       )}

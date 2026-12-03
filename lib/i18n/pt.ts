@@ -78,7 +78,7 @@ export const pt = {
     greeting: "Olá",
     balances: "Saldos das contas",
     balancesAt: (d: string) => `Atualizado ${d}`,
-    cardBalanceNote: "Valor do cartão tal como o banco o indica.",
+    cardAvailable: "crédito disponível",
     show: "Mostrar",
     hide: "Esconder",
     monthSoFar: (month: string) => `${month} até agora`,
