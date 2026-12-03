@@ -110,6 +110,7 @@ export const pt = {
     empty: "Nenhum movimento com estes filtros.",
     emptyAll: "Ainda não há movimentos. Importa o primeiro CSV.",
     count: (n: number) => (n === 1 ? "1 movimento" : `${n} movimentos`),
+    refund: "devolução",
     total: "Total",
     filter: {
       account: "Conta",
@@ -132,6 +133,8 @@ export const pt = {
       area: "Área",
       note: "Nota",
       notePlaceholder: "Ex.: presente de anos da Benedita",
+      refundHint:
+        "Dinheiro que entrou. Se for uma devolução (de uma loja, ou de alguém a pagar a parte de um jantar), escolhe a categoria da despesa original: desconta nos gastos e não conta como recebido.",
       merchant: "Comerciante",
       account: "Conta",
       date: "Data",

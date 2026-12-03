@@ -28,6 +28,9 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick?: () 
         <span className="block truncate font-medium">{tx.merchant}</span>
         <span className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-2">
           <span className={`truncate ${cat ? "" : "font-medium text-warn"}`}>{categoryLabel(cat, categoryById)}</span>
+          {tx.amountCents > 0 && cat?.kind === "expense" && (
+            <span className="shrink-0 rounded-full bg-surface-2 px-1.5 text-[10px] leading-4 text-ink-2">{t.refund}</span>
+          )}
           <AreaChip area={area} />
           {tx.note && <span aria-label={t.edit.note}>📝</span>}
         </span>
@@ -250,6 +253,7 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
       <label htmlFor="edit-category" className="mt-4 mb-1.5 block text-sm font-medium">
         {t.edit.category}
       </label>
+      {tx.amountCents > 0 && <p className="mb-2 text-xs text-ink-2">{t.edit.refundHint}</p>}
       <CategorySelect id="edit-category" value={categoryId} onChange={setCategoryId} />
 
       <div className="mt-4 mb-1.5 text-sm font-medium">{t.edit.area}</div>
