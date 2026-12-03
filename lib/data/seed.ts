@@ -41,6 +41,7 @@ export const CATEGORIES: Category[] = [
   c("impostos", "Impostos e taxas", "🧾", "#666666"),
   c("manutencao", "Manutenção", "🔧", "#8a6d3b"),
   c("outros", "Outros", "📦", "#9c9c9c"),
+  c("devolucoes", "Devoluções", "↩️", "#53c556"),
   c("salario", "Salário", "💼", "#0aac23", "income"),
   c("outros-rendimentos", "Outros rendimentos", "➕", "#53c556", "income"),
   c("entre-contas", "Entre contas", "🔄", "#9c9c9c", "transfer"),

@@ -133,8 +133,11 @@ export const pt = {
       area: "Área",
       note: "Nota",
       notePlaceholder: "Ex.: presente de anos da Benedita",
-      refundHint:
-        "Dinheiro que entrou. Se for uma devolução (de uma loja, ou de alguém a pagar a parte de um jantar), escolhe a categoria da despesa original: desconta nos gastos e não conta como recebido.",
+      entryType: "Este dinheiro é",
+      entryIncome: "Rendimento",
+      entryRefund: "Devolução",
+      refundCategory: "Devolução de que despesa?",
+      refundHint: "Desconta nos gastos dessa categoria e não conta como recebido. Se não quiseres escolher, fica em «Devoluções».",
       merchant: "Comerciante",
       account: "Conta",
       date: "Data",

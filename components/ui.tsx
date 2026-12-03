@@ -226,7 +226,9 @@ export function Segmented<T extends string>({
           role="radio"
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${value === o.value ? "bg-surface text-ink shadow-sm" : "text-ink-2"}`}
+          className={`rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+            value === o.value ? "bg-surface font-semibold text-accent shadow-sm ring-1 ring-accent/40" : "text-ink-2"
+          }`}
         >
           {o.label}
         </button>

@@ -1,11 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Account, Transaction } from "@/lib/types";
+import type { Account, CategoryKind, Transaction } from "@/lib/types";
 import { useFinance } from "@/lib/store/store";
 import { formatDay, formatShortDate } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
-import { AreaChip, Button, CategoryIcon, MerchantIcon, Money, Sheet, categoryLabel, useToast } from "./ui";
+import { AreaChip, Button, CategoryIcon, MerchantIcon, Money, Segmented, Sheet, categoryLabel, useToast } from "./ui";
 
 const t = pt.movimentos;
 
@@ -85,20 +85,25 @@ export function CategorySelect({
   id,
   includeNone = true,
   noneLabel = pt.common.none,
+  kinds,
 }: {
   value: string;
   onChange: (v: string) => void;
   id?: string;
   includeNone?: boolean;
   noneLabel?: string;
+  /** Only show these kinds of category (e.g. expense categories for a refund). */
+  kinds?: CategoryKind[];
 }) {
   const { categories } = useFinance();
-  const groups = [
-    { kind: "expense", label: "Despesas" },
-    { kind: "income", label: "Receitas" },
-    { kind: "investment", label: "Investimentos" },
-    { kind: "transfer", label: "Transferências" },
-  ] as const;
+  const groups = (
+    [
+      { kind: "expense", label: "Despesas" },
+      { kind: "income", label: "Receitas" },
+      { kind: "investment", label: "Investimentos" },
+      { kind: "transfer", label: "Transferências" },
+    ] as const
+  ).filter((g) => !kinds || kinds.includes(g.kind));
   return (
     <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
       {includeNone && <option value="">{noneLabel}</option>}
@@ -160,6 +165,9 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
   const [areaId, setAreaId] = useState(tx.areaId ?? "");
   const [note, setNote] = useState(tx.note);
   const [step, setStep] = useState<"edit" | "rule">("edit");
+  // Money in with an expense category = a refund (reduces that category's spending).
+  const refundsId = store.categories.find((c) => c.name === "Devoluções" && c.kind === "expense")?.id;
+  const isRefund = tx.amountCents > 0 && store.categoryById.get(categoryId)?.kind === "expense";
 
   const account = store.accountById.get(tx.accountId);
   const changed = (tx.categoryId ?? "") !== categoryId || (tx.areaId ?? "") !== areaId;
@@ -250,11 +258,32 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
         </dl>
       </div>
 
+      {tx.amountCents > 0 && (
+        <div className="mt-4">
+          <div className="mb-1.5 text-sm font-medium">{t.edit.entryType}</div>
+          <Segmented
+            label={t.edit.entryType}
+            value={isRefund ? "refund" : "income"}
+            onChange={(v) => setCategoryId(v === "refund" ? refundsId ?? "" : "")}
+            options={[
+              { value: "income", label: t.edit.entryIncome },
+              { value: "refund", label: t.edit.entryRefund },
+            ]}
+          />
+        </div>
+      )}
+
       <label htmlFor="edit-category" className="mt-4 mb-1.5 block text-sm font-medium">
-        {t.edit.category}
+        {isRefund ? t.edit.refundCategory : t.edit.category}
       </label>
-      {tx.amountCents > 0 && <p className="mb-2 text-xs text-ink-2">{t.edit.refundHint}</p>}
-      <CategorySelect id="edit-category" value={categoryId} onChange={setCategoryId} />
+      {isRefund && <p className="mb-2 text-xs text-ink-2">{t.edit.refundHint}</p>}
+      <CategorySelect
+        id="edit-category"
+        value={categoryId}
+        onChange={setCategoryId}
+        kinds={isRefund ? ["expense"] : undefined}
+        includeNone={!isRefund}
+      />
 
       <div className="mt-4 mb-1.5 text-sm font-medium">{t.edit.area}</div>
       <AreaPicker value={areaId} onChange={setAreaId} />
