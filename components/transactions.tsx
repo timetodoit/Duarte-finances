@@ -5,7 +5,7 @@ import type { Account, Transaction } from "@/lib/types";
 import { useFinance } from "@/lib/store/store";
 import { formatDay, formatShortDate } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
-import { AreaChip, Button, CategoryIcon, Money, Sheet, categoryLabel, useToast } from "./ui";
+import { AreaChip, Button, CategoryIcon, MerchantIcon, Money, Sheet, categoryLabel, useToast } from "./ui";
 
 const t = pt.movimentos;
 
@@ -23,7 +23,7 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick?: () 
   const area = tx.areaId ? areaById.get(tx.areaId) : null;
   return (
     <button onClick={onClick} className="flex w-full items-center gap-3 py-2.5 text-left">
-      <CategoryIcon category={cat} />
+      <MerchantIcon merchant={tx.merchant} category={cat} />
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{tx.merchant}</span>
         <span className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-2">

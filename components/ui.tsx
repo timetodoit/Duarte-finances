@@ -6,6 +6,7 @@ import gsap from "gsap";
 import { formatMoney } from "@/lib/format";
 import type { Area, Category } from "@/lib/types";
 import { pt } from "@/lib/i18n/pt";
+import { brandLogo } from "@/lib/merchants/brands";
 
 export function prefersReducedMotion() {
   return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -91,6 +92,20 @@ export function CategoryIcon({ category, size = "md" }: { category?: Category | 
       style={{ background: category ? `color-mix(in srgb, ${category.color} 16%, transparent)` : "var(--surface-2)" }}
     >
       {category?.icon ?? "❔"}
+    </span>
+  );
+}
+
+/** Brand logo (when the merchant is a known brand), else the category icon. */
+export function MerchantIcon({ merchant, category, size = "md" }: { merchant: string; category?: Category | null; size?: "sm" | "md" }) {
+  const logo = brandLogo(merchant);
+  if (!logo) return <CategoryIcon category={category} size={size} />;
+  const dim = size === "sm" ? "h-7 w-7" : "h-10 w-10";
+  const img = size === "sm" ? "h-5 w-5" : "h-7 w-7";
+  return (
+    <span aria-hidden className={`${dim} grid shrink-0 place-items-center overflow-hidden rounded-full bg-white ring-1 ring-black/5`}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- tiny local PNG */}
+      <img src={logo} alt="" className={`${img} object-contain`} loading="lazy" />
     </span>
   );
 }
