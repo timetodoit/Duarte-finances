@@ -110,3 +110,15 @@ export interface Budget {
   amountCents: number;
   createdAt: string;
 }
+
+/** Who an unclear bank name most likely is (written by Claude, never applied automatically). */
+export interface MerchantHint {
+  id: string;
+  /** Substring of the normalised merchant (uppercase, no accents). */
+  pattern: string;
+  title: string;
+  body: string;
+  categoryId: string | null;
+  areaId: string | null;
+  confidence: "high" | "medium" | "low";
+}

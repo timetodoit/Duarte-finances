@@ -58,7 +58,7 @@ const Ctx = createContext<FinanceStore | null>(null);
 
 async function freshMockState(): Promise<State> {
   const { accounts, transactions } = await buildMockData();
-  return { accounts, transactions, rules: SEED_RULES, batches: [], connections: [], recurring: {}, budgets: [], categories: CATEGORIES, areas: AREAS, memberName: null };
+  return { accounts, transactions, rules: SEED_RULES, batches: [], connections: [], recurring: {}, budgets: [], hints: [], categories: CATEGORIES, areas: AREAS, memberName: null };
 }
 
 const mockBackend: Backend = {
@@ -66,7 +66,7 @@ const mockBackend: Backend = {
   async load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, connections: [], recurring: {}, budgets: [], ...JSON.parse(raw) };
+      if (raw) return { categories: CATEGORIES, areas: AREAS, memberName: null, connections: [], recurring: {}, budgets: [], hints: [], ...JSON.parse(raw) };
     } catch {
       // storage blocked or corrupt: fall back to fresh test data
     }
@@ -322,7 +322,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [backend]);
 
   const value = useMemo<FinanceStore>(() => {
-    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], connections: [], recurring: {}, budgets: [], categories: [], areas: [], memberName: null };
+    const s: State = state ?? { accounts: [], transactions: [], rules: [], batches: [], connections: [], recurring: {}, budgets: [], hints: [], categories: [], areas: [], memberName: null };
     return {
       ...s,
       ready: state !== null,

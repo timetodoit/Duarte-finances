@@ -70,6 +70,7 @@ Todas as tabelas têm `id uuid pk`, `household_id uuid` (exceto `households`), `
 | `loans` | `name`, `principal`, `outstanding`, `rate`, `spread`, `euribor_index`, `installment`, `start_date`, `end_date`, `area_id`, `match_pattern` | Crédito habitação; prestações ligadas por `match_pattern` |
 | `alerts` | `type` (`unusual`/`duplicate`/`budget`/`price_increase`), `transaction_id`, `payload jsonb`, `seen_at` | |
 | `insights` | `kind` (`weekly`/`monthly`), `period_start`, `period_end`, `title`, `body_md`, `highlights jsonb` | Escritas pelo Claude |
+| `merchant_hints` | `pattern`, `title`, `body`, `category_id`, `area_id`, `confidence` (`high`/`medium`/`low`), `source` | Pistas do Claude para nomes pouco claros; mostradas ao categorizar, nunca aplicadas sozinhas |
 | `suggestions` | `transaction_id`, `category_id`, `area_id`, `rule_pattern`, `reason`, `status` (`pending`/`approved`/`rejected`) | Escritas pelo Claude |
 | `push_subscriptions` | `member_id`, `endpoint`, `p256dh`, `auth`, `user_agent` | |
 
@@ -89,7 +90,7 @@ Todas as tabelas têm `id uuid pk`, `household_id uuid` (exceto `households`), `
     with check (household_id in (select household_id from members where user_id = auth.uid()));
   ```
 - Chave privada da Enable Banking e tokens de sessão no **Vault** ou em secrets das Edge Functions. Nunca chegam ao browser.
-- **Role `claude_agent`**: `select` só nas views da secção 4. `insert` só em `insights` e `suggestions`. Sem acesso a `bank_connections` nem ao Vault.
+- **Role `claude_agent`**: `select` só nas views da secção 4. `insert` só em `insights`, `suggestions` e `merchant_hints`. Sem acesso a `bank_connections` nem ao Vault.
 - Cabeçalhos de segurança (CSP, HSTS), cookies `httpOnly`, logout automático após 30 dias sem uso.
 
 ---
@@ -177,6 +178,7 @@ Lê a semana anterior e escreve em `insights` (`kind = weekly`):
 - Movimentos invulgares e alertas da semana
 - Subscrições novas ou mais caras
 - Sugestões de categoria para tudo o que está em `v_uncategorised` → `suggestions`
+- Nomes de comerciante pouco claros e novos → `merchant_hints` (só nomes de empresas; nunca pesquisar nomes de pessoas)
 
 ### Relatório mensal — dia 1, 08:23
 Lê o mês anterior e escreve em `insights` (`kind = monthly`):

@@ -102,6 +102,12 @@ export const pt = {
     ],
   },
   movimentos: {
+    hint: {
+      label: "Possivelmente",
+      confidence: { high: "", medium: "provável", low: "sem certeza" } as Record<string, string>,
+      use: "Usar sugestão",
+      source: "Pista do Claude, não aplicada automaticamente.",
+    },
     title: "Movimentos",
     search: "Pesquisar descrição, comerciante ou nota",
     filters: "Filtros",

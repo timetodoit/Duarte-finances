@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { Account, CategoryKind, Transaction } from "@/lib/types";
+import type { Account, CategoryKind, MerchantHint, Transaction } from "@/lib/types";
 import { useFinance } from "@/lib/store/store";
 import { formatDay, formatShortDate } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
+import { hintFor } from "@/lib/hints";
 import { AreaChip, Button, CategoryIcon, MerchantIcon, Money, Segmented, Sheet, categoryLabel, useToast } from "./ui";
 
 const t = pt.movimentos;
@@ -17,7 +18,8 @@ export function accountShortName(a: Account | undefined): string {
 }
 
 export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick?: () => void }) {
-  const { categoryById, areaById, accountById, accounts } = useFinance();
+  const { categoryById, areaById, accountById, accounts, hints } = useFinance();
+  const hint = tx.categoryId ? null : hintFor(tx.merchant, hints);
   const account = accounts.length > 1 ? accountById.get(tx.accountId) : undefined;
   const cat = tx.categoryId ? categoryById.get(tx.categoryId) : null;
   const area = tx.areaId ? areaById.get(tx.areaId) : null;
@@ -27,7 +29,8 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick?: () 
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">{tx.merchant}</span>
         <span className="mt-0.5 flex items-center gap-1.5 text-xs text-ink-2">
-          <span className={`truncate ${cat ? "" : "font-medium text-warn"}`}>{categoryLabel(cat, categoryById)}</span>
+          <span className={`${hint ? "shrink-0" : "truncate"} ${cat ? "" : "font-medium text-warn"}`}>{categoryLabel(cat, categoryById)}</span>
+          {hint && <span className="min-w-0 truncate">· 💡 {hint.title}</span>}
           {tx.amountCents > 0 && cat?.kind === "expense" && (
             <span className="shrink-0 rounded-full bg-surface-2 px-1.5 text-[10px] leading-4 text-ink-2">{t.refund}</span>
           )}
@@ -169,6 +172,7 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
   const refundsId = store.categories.find((c) => c.name === "Devoluções" && c.kind === "expense")?.id;
   const isRefund = tx.amountCents > 0 && store.categoryById.get(categoryId)?.kind === "expense";
 
+  const hint = hintFor(tx.merchant, store.hints);
   const account = store.accountById.get(tx.accountId);
   const changed = (tx.categoryId ?? "") !== categoryId || (tx.areaId ?? "") !== areaId;
 
@@ -258,6 +262,17 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
         </dl>
       </div>
 
+      {hint && (
+        <HintCard
+          hint={hint}
+          applied={(!hint.categoryId || hint.categoryId === categoryId) && (!hint.areaId || hint.areaId === areaId)}
+          onUse={() => {
+            if (hint.categoryId) setCategoryId(hint.categoryId);
+            if (hint.areaId) setAreaId(hint.areaId);
+          }}
+        />
+      )}
+
       {tx.amountCents > 0 && (
         <div className="mt-4">
           <div className="mb-1.5 text-sm font-medium">{t.edit.entryType}</div>
@@ -299,5 +314,39 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
         onChange={(e) => setNote(e.target.value)}
       />
     </Sheet>
+  );
+}
+
+/** "💡 Possivelmente: Super-Hobby (loja de modelismo)", with a one-tap suggestion. */
+function HintCard({ hint, applied, onUse }: { hint: MerchantHint; applied: boolean; onUse: () => void }) {
+  const { categoryById, areaById } = useFinance();
+  const cat = hint.categoryId ? categoryById.get(hint.categoryId) : null;
+  const area = hint.areaId ? areaById.get(hint.areaId) : null;
+  const suggestion = [cat ? `${cat.icon} ${categoryLabel(cat, categoryById)}` : null, area ? `${area.icon} ${area.name}` : null]
+    .filter(Boolean)
+    .join(" · ");
+  const conf = t.hint.confidence[hint.confidence];
+  return (
+    <div className="mt-3 rounded-2xl border border-accent/25 bg-accent-soft/50 p-3">
+      <div className="text-xs text-ink-2">
+        💡 {t.hint.label}
+        {conf && <span> · {conf}</span>}
+      </div>
+      <div className="mt-0.5 font-semibold">{hint.title}</div>
+      {hint.body && <p className="mt-1 text-sm text-ink-2">{hint.body}</p>}
+      {suggestion && (
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="truncate text-sm">{suggestion}</span>
+          {applied ? (
+            <span className="shrink-0 text-xs font-medium text-pos">✓</span>
+          ) : (
+            <button type="button" onClick={onUse} className="shrink-0 rounded-xl bg-accent px-3 py-1.5 text-sm font-semibold text-white dark:text-black">
+              {t.hint.use}
+            </button>
+          )}
+        </div>
+      )}
+      <p className="mt-2 text-[11px] text-ink-2">{t.hint.source}</p>
+    </div>
   );
 }
