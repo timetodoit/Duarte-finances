@@ -8,7 +8,9 @@ export const AREAS: Area[] = [
   { id: "area-carro", name: "Carro", icon: "🚗", color: "#f47230", sort: 2 },
   { id: "area-benedita", name: "Benedita", icon: "🌼", color: "#00b894", sort: 3 },
   { id: "area-beatriz", name: "Beatriz", icon: "🎒", color: "#6a4ce2", sort: 4 },
-  { id: "area-geral", name: "Geral", icon: "🧺", color: "#8a8a8a", sort: 5 },
+  { id: "area-duarte", name: "Duarte", icon: "👨", color: "#0f8b8d", sort: 5 },
+  { id: "area-sara", name: "Sara", icon: "👩", color: "#e24d8b", sort: 6 },
+  { id: "area-geral", name: "Geral", icon: "🧺", color: "#8a8a8a", sort: 7 },
 ];
 
 const c = (
@@ -40,6 +42,7 @@ export const CATEGORIES: Category[] = [
   c("subscricoes", "Subscrições", "🔁", "#d28e05"),
   c("impostos", "Impostos e taxas", "🧾", "#666666"),
   c("manutencao", "Manutenção", "🔧", "#8a6d3b"),
+  c("cuidados-pessoais", "Cuidados pessoais", "💅", "#c86fd1"),
   c("outros", "Outros", "📦", "#9c9c9c"),
   c("devolucoes", "Devoluções", "↩️", "#53c556"),
   c("salario", "Salário", "💼", "#0aac23", "income"),
@@ -69,6 +72,17 @@ export const ACCOUNTS: Account[] = [
     balanceCents: 0,
     balanceAt: "2026-12-01",
     provider: "csv",
+  },
+  {
+    id: "acc-dinheiro",
+    name: "Dinheiro",
+    bankName: "",
+    ibanLast4: "",
+    type: "cash",
+    currency: "EUR",
+    balanceCents: 0,
+    balanceAt: "",
+    provider: "manual",
   },
 ];
 

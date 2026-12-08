@@ -20,7 +20,7 @@ const mapAccount = (r: Row): Account => ({
   currency: "EUR",
   balanceCents: toCents(r.balance as number | null),
   balanceAt: (r.balance_at as string) ?? "",
-  provider: r.connection_id ? "enable_banking" : "csv",
+  provider: r.connection_id ? "enable_banking" : r.type === "cash" ? "manual" : "csv",
   connectionId: (r.connection_id as string) ?? null,
 });
 
@@ -209,6 +209,29 @@ export function supabaseBackend(sb: SupabaseClient): Backend {
 
     async deleteRule(id) {
       check(await sb.from("category_rules").delete().eq("id", id));
+    },
+
+    async insertTransaction(t) {
+      check(
+        await sb.from("transactions").insert({
+          id: t.id,
+          household_id: householdId,
+          account_id: t.accountId,
+          booked_at: t.bookedAt,
+          amount: toNumeric(t.amountCents),
+          description_raw: t.descriptionRaw,
+          merchant: t.merchant,
+          category_id: t.categoryId,
+          area_id: t.areaId,
+          categorised_by: t.categorisedBy,
+          hash: t.hash,
+          note: t.note,
+        }),
+      );
+    },
+
+    async deleteTransaction(id) {
+      check(await sb.from("transactions").delete().eq("id", id));
     },
 
     async insertImport(batch, txs, account) {

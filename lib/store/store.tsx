@@ -39,6 +39,10 @@ export interface FinanceStore extends State {
   previewMerchantRule(merchant: string, categoryId: string | null, areaId: string | null): number;
   createMerchantRule(merchant: string, categoryId: string | null, areaId: string | null): number;
   deleteRule(id: string): void;
+  /** Add a movement paid or received in cash (goes to the "Dinheiro" account). */
+  addCashTransaction(input: CashInput): Transaction;
+  /** Only movements entered by hand can be deleted; bank ones would come back on the next sync. */
+  deleteTransaction(id: string): void;
   previewImport(accountId: string, rows: ParsedRow[]): Promise<ImportPreviewRow[]>;
   commitImport(accountId: string, fileName: string, rows: ImportPreviewRow[], errorCount: number): ImportBatch & { categorised: number };
   addAccount(a: Pick<Account, "name" | "bankName" | "ibanLast4" | "type">): void;
@@ -53,6 +57,27 @@ export interface FinanceStore extends State {
   reload(): Promise<void>;
   dismissSyncError(): void;
 }
+
+export interface CashInput {
+  bookedAt: string;
+  /** Negative = money out. */
+  amountCents: number;
+  description: string;
+  categoryId: string | null;
+  areaId: string | null;
+  note: string;
+}
+
+const CASH_ACCOUNT: Omit<Account, "id"> = {
+  name: "Dinheiro",
+  bankName: "",
+  ibanLast4: "",
+  type: "cash",
+  currency: "EUR",
+  balanceCents: 0,
+  balanceAt: "",
+  provider: "manual",
+};
 
 const Ctx = createContext<FinanceStore | null>(null);
 
@@ -77,6 +102,8 @@ const mockBackend: Backend = {
   async updateClassification() {},
   async insertRule() {},
   async deleteRule() {},
+  async insertTransaction() {},
+  async deleteTransaction() {},
   async insertImport() {},
   async upsertAccount() {},
   async renameAccount() {},
@@ -174,6 +201,48 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       const changed = transactions.filter((t, i) => t !== state.transactions[i]);
       setState({ ...state, rules, transactions });
       persist(backend.deleteRule(id).then(() => backend.updateClassification(changed)));
+    },
+    [state, backend, persist],
+  );
+
+  const addCashTransaction = useCallback<FinanceStore["addCashTransaction"]>(
+    (input) => {
+      if (!state) throw new Error("not ready");
+      // The migration creates the cash account; create it here if it is missing (e.g. old test data).
+      const existing = state.accounts.find((a) => a.type === "cash");
+      const account = existing ?? { ...CASH_ACCOUNT, id: newId() };
+      const accounts = existing ? state.accounts : [...state.accounts, account];
+      const id = newId();
+      const description = input.description.trim();
+      const tx: Transaction = {
+        id,
+        accountId: account.id,
+        bookedAt: input.bookedAt,
+        amountCents: input.amountCents,
+        descriptionRaw: description,
+        merchant: description,
+        categoryId: input.categoryId,
+        areaId: input.areaId,
+        categorisedBy: input.categoryId || input.areaId ? "user" : null,
+        externalId: null,
+        hash: `manual:${id}`, // unique per entry: two identical cash payments are both real
+        importBatchId: null,
+        note: input.note.trim(),
+      };
+      setState({ ...state, accounts, transactions: [tx, ...state.transactions].sort(byDateDesc) });
+      persist((existing ? Promise.resolve() : backend.upsertAccount(account)).then(() => backend.insertTransaction(tx)));
+      return tx;
+    },
+    [state, backend, persist],
+  );
+
+  const deleteTransaction = useCallback<FinanceStore["deleteTransaction"]>(
+    (id) => {
+      if (!state) return;
+      const tx = state.transactions.find((t) => t.id === id);
+      if (!tx || state.accounts.find((a) => a.id === tx.accountId)?.type !== "cash") return;
+      setState({ ...state, transactions: state.transactions.filter((t) => t.id !== id) });
+      persist(backend.deleteTransaction(id));
     },
     [state, backend, persist],
   );
@@ -336,6 +405,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       previewMerchantRule,
       createMerchantRule,
       deleteRule,
+      addCashTransaction,
+      deleteTransaction,
       previewImport,
       commitImport,
       addAccount,
@@ -348,7 +419,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       reload,
       dismissSyncError: () => setSyncError(null),
     };
-  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, previewImport, commitImport, addAccount, renameAccount, setRecurringStatus, saveBudget, deleteBudget, reset, signOut, reload]);
+  }, [state, backend, loadError, syncError, updateTransaction, previewMerchantRule, createMerchantRule, deleteRule, addCashTransaction, deleteTransaction, previewImport, commitImport, addAccount, renameAccount, setRecurringStatus, saveBudget, deleteBudget, reset, signOut, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
