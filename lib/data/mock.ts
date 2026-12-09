@@ -139,10 +139,15 @@ export async function buildMockData(): Promise<{ accounts: Account[]; transactio
   const categorised = applyRules(transactions, SEED_RULES).sort(
     (a, b) => b.bookedAt.localeCompare(a.bookedAt) || a.id.localeCompare(b.id),
   );
-  const accounts = ACCOUNTS.map((a) => ({
-    ...a,
-    balanceCents: OPENING_BALANCE[a.id] + categorised.filter((t) => t.accountId === a.id).reduce((s, t) => s + t.amountCents, 0),
-    balanceAt: MOCK_END,
-  }));
+  // Cash has no balance: it is entered by hand.
+  const accounts = ACCOUNTS.map((a) =>
+    a.type === "cash"
+      ? a
+      : {
+          ...a,
+          balanceCents: OPENING_BALANCE[a.id] + categorised.filter((t) => t.accountId === a.id).reduce((s, t) => s + t.amountCents, 0),
+          balanceAt: MOCK_END,
+        },
+  );
   return { accounts, transactions: categorised };
 }

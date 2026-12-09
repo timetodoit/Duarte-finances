@@ -8,7 +8,7 @@ import { EMPTY_FILTERS, activeFilterCount, filterTransactions, type TxFilters } 
 import { pt } from "@/lib/i18n/pt";
 import { formatShortDate } from "@/lib/format";
 import { Button, Money, PageHeader, Sheet } from "@/components/ui";
-import { AreaPicker, CategorySelect, EditTransactionSheet, TransactionList } from "@/components/transactions";
+import { AreaPicker, CategorySelect, EditTransactionSheet, NewCashSheet, TransactionList, accountLabel } from "@/components/transactions";
 import type { Transaction } from "@/lib/types";
 
 const t = pt.movimentos;
@@ -32,6 +32,7 @@ export function MovimentosView() {
   const [draft, setDraft] = useState<TxFilters>(filters);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const items = useMemo(
     () => filterTransactions(store.transactions, filters, store.categories),
@@ -52,9 +53,14 @@ export function MovimentosView() {
       <PageHeader
         title={t.title}
         action={
-          <Link href="/movimentos/importar" className="rounded-xl bg-accent-soft px-3 py-2 text-sm font-semibold text-accent">
-            {t.import}
-          </Link>
+          <div className="flex gap-2">
+            <button onClick={() => setAdding(true)} className="rounded-xl bg-accent-soft px-3 py-2 text-sm font-semibold text-accent">
+              {t.add}
+            </button>
+            <Link href="/movimentos/importar" className="rounded-xl bg-accent-soft px-3 py-2 text-sm font-semibold text-accent">
+              {t.import}
+            </Link>
+          </div>
         }
       />
 
@@ -116,6 +122,7 @@ export function MovimentosView() {
       </div>
 
       {selected && <EditTransactionSheet key={selected.id} tx={selected} onClose={() => setSelectedId(null)} />}
+      {adding && <NewCashSheet onClose={() => setAdding(false)} />}
 
       <Sheet
         open={filtersOpen}
@@ -159,7 +166,7 @@ export function MovimentosView() {
               <option value="">{pt.common.all}</option>
               {store.accounts.map((a) => (
                 <option key={a.id} value={a.id}>
-                  {a.bankName} · {a.name} ··{a.ibanLast4}
+                  {accountLabel(a)}
                 </option>
               ))}
             </select>

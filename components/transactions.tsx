@@ -3,18 +3,25 @@
 import { useMemo, useState } from "react";
 import type { Account, CategoryKind, MerchantHint, Transaction } from "@/lib/types";
 import { useFinance } from "@/lib/store/store";
-import { formatDay, formatShortDate } from "@/lib/format";
+import { formatDay, formatShortDate, todayISO } from "@/lib/format";
+import { euroToCents } from "@/lib/filters";
 import { pt } from "@/lib/i18n/pt";
 import { hintFor } from "@/lib/hints";
 import { AreaChip, Button, CategoryIcon, MerchantIcon, Money, Segmented, Sheet, categoryLabel, useToast } from "./ui";
 
 const t = pt.movimentos;
 
-/** Short account label for lists: "Conta Duarte" -> "Duarte", cards get 💳. */
+/** Short account label for lists: "Conta Duarte" -> "Duarte", cards get 💳, cash 💵. */
 export function accountShortName(a: Account | undefined): string {
   if (!a) return "";
   const short = a.name.replace(/^conta\s+/i, "").trim() || a.name;
-  return a.type === "card" ? `💳 ${short}` : short;
+  return a.type === "card" ? `💳 ${short}` : a.type === "cash" ? `💵 ${short}` : short;
+}
+
+/** Full account label: "Santander · Conta à ordem ··4821", or just "Dinheiro". */
+export function accountLabel(a: Account | undefined): string {
+  if (!a) return "—";
+  return [a.bankName, a.name].filter(Boolean).join(" · ") + (a.ibanLast4 ? ` ··${a.ibanLast4}` : "");
 }
 
 export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick?: () => void }) {
@@ -174,6 +181,14 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
 
   const hint = hintFor(tx.merchant, store.hints);
   const account = store.accountById.get(tx.accountId);
+  const isCash = account?.type === "cash";
+
+  const remove = () => {
+    if (!window.confirm(t.cash.deleteConfirm)) return;
+    store.deleteTransaction(tx.id);
+    toast(t.cash.deleted);
+    onClose();
+  };
   const changed = (tx.categoryId ?? "") !== categoryId || (tx.areaId ?? "") !== areaId;
 
   const save = () => {
@@ -239,9 +254,16 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
       onClose={onClose}
       title={t.edit.title}
       footer={
-        <Button className="w-full" onClick={save}>
-          {pt.common.save}
-        </Button>
+        <div className="flex gap-2">
+          {isCash && (
+            <Button variant="danger" onClick={remove}>
+              {t.cash.delete}
+            </Button>
+          )}
+          <Button className="flex-1" onClick={save}>
+            {pt.common.save}
+          </Button>
+        </div>
       }
     >
       <div className="rounded-2xl bg-surface p-4">
@@ -256,7 +278,7 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
           <dt className="text-ink-2">{t.edit.date}</dt>
           <dd className="text-right">{formatShortDate(tx.bookedAt)}</dd>
           <dt className="text-ink-2">{t.edit.account}</dt>
-          <dd className="text-right">{account ? `${account.bankName} · ${account.name}` : "—"}</dd>
+          <dd className="text-right">{accountLabel(account)}</dd>
           <dt className="text-ink-2">{t.edit.source}</dt>
           <dd className="text-right">{t.edit.sources[tx.categorisedBy ?? "none"]}</dd>
         </dl>
@@ -313,6 +335,107 @@ export function EditTransactionSheet({ tx, onClose }: { tx: Transaction; onClose
         placeholder={t.edit.notePlaceholder}
         onChange={(e) => setNote(e.target.value)}
       />
+    </Sheet>
+  );
+}
+
+/** Add a movement paid or received in cash: it never reaches the bank, so it is entered by hand. */
+export function NewCashSheet({ onClose }: { onClose: () => void }) {
+  const store = useFinance();
+  const toast = useToast();
+  const [direction, setDirection] = useState<"out" | "in">("out");
+  const [amount, setAmount] = useState("");
+  const [bookedAt, setBookedAt] = useState(todayISO);
+  const [description, setDescription] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [areaId, setAreaId] = useState("");
+  const [note, setNote] = useState("");
+
+  const cents = euroToCents(amount);
+  const valid = cents !== null && cents > 0 && description.trim() !== "" && /^\d{4}-\d{2}-\d{2}$/.test(bookedAt);
+
+  const submit = () => {
+    if (!valid) return;
+    store.addCashTransaction({
+      bookedAt,
+      amountCents: direction === "out" ? -cents : cents,
+      description,
+      categoryId: categoryId || null,
+      areaId: areaId || null,
+      note,
+    });
+    toast(t.cash.added);
+    onClose();
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={t.cash.title}
+      footer={
+        <Button className="w-full" onClick={submit} disabled={!valid}>
+          {t.cash.add}
+        </Button>
+      }
+    >
+      <p className="text-sm text-ink-2">{t.cash.intro}</p>
+      <div className="mt-4">
+        <Segmented
+          label={t.cash.direction}
+          value={direction}
+          onChange={(v) => {
+            setDirection(v);
+            setCategoryId(""); // expense and income categories differ
+          }}
+          options={[
+            { value: "out", label: t.cash.out },
+            { value: "in", label: t.cash.in },
+          ]}
+        />
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <div>
+          <label htmlFor="cash-amount" className="mb-1.5 block text-sm font-medium">
+            {t.cash.amount}
+          </label>
+          <input
+            id="cash-amount"
+            className="field"
+            inputMode="decimal"
+            autoFocus
+            placeholder={t.cash.amountPlaceholder}
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^\d.,]/g, ""))}
+          />
+        </div>
+        <div>
+          <label htmlFor="cash-date" className="mb-1.5 block text-sm font-medium">
+            {t.cash.date}
+          </label>
+          <input id="cash-date" type="date" className="field" value={bookedAt} onChange={(e) => setBookedAt(e.target.value)} />
+        </div>
+      </div>
+      <label htmlFor="cash-description" className="mt-4 mb-1.5 block text-sm font-medium">
+        {t.cash.description}
+      </label>
+      <input
+        id="cash-description"
+        className="field"
+        placeholder={direction === "out" ? t.cash.placeholderOut : t.cash.placeholderIn}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+      />
+      <label htmlFor="cash-category" className="mt-4 mb-1.5 block text-sm font-medium">
+        {t.edit.category}
+      </label>
+      <CategorySelect id="cash-category" value={categoryId} onChange={setCategoryId} kinds={direction === "out" ? ["expense"] : ["income"]} />
+      <div className="mt-4 mb-1.5 text-sm font-medium">{t.edit.area}</div>
+      <AreaPicker value={areaId} onChange={setAreaId} />
+      <label htmlFor="cash-note" className="mt-4 mb-1.5 block text-sm font-medium">
+        {t.edit.note}
+      </label>
+      <textarea id="cash-note" className="field min-h-16" value={note} placeholder={t.edit.notePlaceholder} onChange={(e) => setNote(e.target.value)} />
     </Sheet>
   );
 }

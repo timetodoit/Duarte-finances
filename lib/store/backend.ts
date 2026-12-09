@@ -28,6 +28,9 @@ export interface Backend {
   updateClassification(txs: Transaction[]): Promise<void>;
   insertRule(rule: CategoryRule): Promise<void>;
   deleteRule(id: string): Promise<void>;
+  /** A movement entered by hand (cash). */
+  insertTransaction(tx: Transaction): Promise<void>;
+  deleteTransaction(id: string): Promise<void>;
   insertImport(batch: ImportBatch, txs: Transaction[], account: Account | null): Promise<void>;
   upsertAccount(account: Account): Promise<void>;
   renameAccount(id: string, name: string): Promise<void>;

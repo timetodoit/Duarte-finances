@@ -15,7 +15,8 @@ export interface TxFilters {
 
 export const EMPTY_FILTERS: TxFilters = { q: "", accountId: "", categoryId: "", areaId: "", from: "", to: "", min: "", max: "", kind: "" };
 
-function euroToCents(s: string): number | null {
+/** "12,50" / "12.50" → 1250; empty or invalid → null. */
+export function euroToCents(s: string): number | null {
   const n = Number(s.replace(",", "."));
   return s.trim() && Number.isFinite(n) ? Math.round(n * 100) : null;
 }

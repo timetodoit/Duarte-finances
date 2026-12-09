@@ -33,10 +33,12 @@ export function DefinicoesView() {
                     {t.via[a.provider]}{a.balanceAt ? ` · ${formatShortDate(a.balanceAt)}` : ""}
                   </div>
                 </div>
-                <div className="text-right">
-                  <div className="text-xs text-ink-2">{t.balance}</div>
-                  <Money cents={a.balanceCents} className="font-medium" />
-                </div>
+                {a.type !== "cash" && (
+                  <div className="text-right">
+                    <div className="text-xs text-ink-2">{t.balance}</div>
+                    <Money cents={a.balanceCents} className="font-medium" />
+                  </div>
+                )}
               </div>
             ))}
             {store.accounts.length === 0 && <p className="py-3 text-sm text-ink-2">{t.noAccounts}</p>}
@@ -268,7 +270,8 @@ function AccountName({ id, name, bankName, last4, type }: { id: string; name: st
     );
   return (
     <div className="font-medium">
-      {bankName} · {name}
+      {bankName ? `${bankName} · ` : ""}
+      {name}
       {type === "card" && <span className="text-ink-2"> · {t.accountTypes.card}</span>}
       {last4 && <span className="text-ink-2"> ··{last4}</span>}
       <button

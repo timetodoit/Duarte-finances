@@ -7,6 +7,7 @@ import { decodeBytes, parseStatementCsv, type RowError } from "@/lib/import/csv"
 import { formatShortDate } from "@/lib/format";
 import { pt } from "@/lib/i18n/pt";
 import { Button, Card, Money, PageHeader } from "@/components/ui";
+import { accountLabel } from "@/components/transactions";
 
 const t = pt.importar;
 
@@ -18,7 +19,9 @@ type Phase =
 
 export function ImportView() {
   const store = useFinance();
-  const [accountId, setAccountId] = useState(store.accounts[0]?.id ?? "");
+  // Cash is entered by hand, never imported.
+  const accounts = store.accounts.filter((a) => a.type !== "cash");
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
   const [phase, setPhase] = useState<Phase>({ kind: "pick" });
   const [busy, setBusy] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -67,7 +70,7 @@ export function ImportView() {
     <>
       <PageHeader title={t.title} back="/movimentos" />
       <div className="space-y-4 px-4">
-        {store.accounts.length === 0 ? (
+        {accounts.length === 0 ? (
           <Card>
             <p className="text-sm">{t.noAccounts}</p>
             <Link href="/definicoes" className="mt-3 inline-block text-sm font-semibold text-accent">
@@ -82,9 +85,9 @@ export function ImportView() {
                 {t.account}
               </label>
               <select id="imp-account" className="field" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
-                {store.accounts.map((a) => (
+                {accounts.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.bankName} · {a.name} ··{a.ibanLast4}
+                    {accountLabel(a)}
                   </option>
                 ))}
               </select>

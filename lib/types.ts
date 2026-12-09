@@ -15,11 +15,12 @@ export interface Account {
   name: string;
   bankName: string;
   ibanLast4: string;
-  type: "checking" | "savings" | "card";
+  /** "cash": notes and coins, entered by hand; no balance is tracked. */
+  type: "checking" | "savings" | "card" | "cash";
   currency: "EUR";
   balanceCents: number;
   balanceAt: ISODate;
-  provider: "csv" | "enable_banking";
+  provider: "csv" | "enable_banking" | "manual";
   connectionId?: string | null;
 }
 
