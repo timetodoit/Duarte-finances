@@ -10,6 +10,21 @@ const MFA_PATH = "/login/2fa";
 const LAST_SEEN = "fin_last_seen";
 const KEEP = "fin_keep"; // "Manter sessão iniciada" (lib/session.ts)
 const MAX_IDLE_MS = 30 * 24 * 60 * 60 * 1000;
+const LONG_COOKIE_S = 60 * 60 * 24 * 400; // browsers' maximum
+
+/**
+ * Re-issue the session cookies from the server with a long lifetime. Safari
+ * caps cookies written by JavaScript (the Supabase browser client) at 7 days;
+ * cookies set in an HTTP response keep their max-age. Skips cookies this
+ * response already sets (a refresh just happened).
+ */
+function extendSessionCookies(request: NextRequest, response: NextResponse) {
+  for (const c of request.cookies.getAll()) {
+    const isSession = c.name.startsWith("sb-") && c.name.includes("-auth-token");
+    if ((!isSession && c.name !== KEEP) || response.cookies.get(c.name)) continue;
+    response.cookies.set(c.name, c.value, { path: "/", sameSite: "lax", secure: true, maxAge: LONG_COOKIE_S });
+  }
+}
 
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -48,6 +63,7 @@ export async function proxy(request: NextRequest) {
       return r;
     }
     response.cookies.set(LAST_SEEN, String(Date.now()), { httpOnly: true, secure: true, sameSite: "lax", maxAge: 60 * 60 * 24 * 60, path: "/" });
+    if (keep) extendSessionCookies(request, response);
   }
 
   const isPublic = PUBLIC_PATHS.some((p) => path.startsWith(p));

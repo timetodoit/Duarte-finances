@@ -38,12 +38,11 @@ export function MfaForm() {
     })();
   }, []);
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function verify(value: string) {
     if (step.kind !== "enroll" && step.kind !== "verify") return;
     setBusy(true);
     setWrong(false);
-    const { error } = await supabaseBrowser().auth.mfa.challengeAndVerify({ factorId: step.factorId, code: code.trim() });
+    const { error } = await supabaseBrowser().auth.mfa.challengeAndVerify({ factorId: step.factorId, code: value });
     setBusy(false);
     if (error) {
       setWrong(true);
@@ -52,6 +51,11 @@ export function MfaForm() {
     }
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload so the proxy sees the new aal2 cookies
     window.location.href = "/inicio";
+  }
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (code.length === 6) void verify(code);
   }
 
   return (
@@ -89,7 +93,13 @@ export function MfaForm() {
             required
             autoFocus
             value={code}
-            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            disabled={busy}
+            onChange={(e) => {
+              const value = e.target.value.replace(/\D/g, "").slice(0, 6);
+              setCode(value);
+              // 6th digit (typed, pasted or autofilled by the password manager): confirm straight away.
+              if (value.length === 6 && !busy) void verify(value);
+            }}
           />
           <Button type="submit" className="w-full" disabled={busy || code.length !== 6}>
             {t.mfaConfirm}

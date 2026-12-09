@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { supabaseBrowser, supabaseEnabled } from "@/lib/supabase/client";
 import { supabaseOtpClient } from "@/lib/supabase/otp";
@@ -9,6 +9,7 @@ import { pt } from "@/lib/i18n/pt";
 import { Button } from "@/components/ui";
 
 const t = pt.login;
+const EMAIL_KEY = "fin_email";
 
 // Main path: email + password, then the authenticator code on /login/2fa —
 // everything stays in this browser. The email link is only a fallback.
@@ -24,8 +25,24 @@ export function LoginForm() {
     params.get("expirou") ? t.expired : params.get("erro") === "browser" ? t.otherBrowser : params.get("erro") ? t.callbackError : null,
   );
 
+  // Single household: remember the email on this device so only the password is needed.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(EMAIL_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from device storage after mount
+      if (saved) setEmail((e) => e || saved);
+    } catch {
+      // storage blocked: type it
+    }
+  }, []);
+
   function remember() {
     setKeepSignedIn(keep);
+    try {
+      localStorage.setItem(EMAIL_KEY, email.trim().toLowerCase());
+    } catch {
+      // storage blocked: nothing to remember
+    }
   }
 
   async function signInWithPassword(e: React.FormEvent) {
@@ -85,6 +102,7 @@ export function LoginForm() {
                 type="password"
                 required
                 autoComplete="current-password"
+                autoFocus={!!email}
                 className="field"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
