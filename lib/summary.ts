@@ -8,8 +8,8 @@ export interface MonthTotals {
   month: MonthKey;
   spentCents: number; // positive number
   incomeCents: number;
-  savedCents: number; // income - spent (what stayed; part of it may be invested)
-  investedCents: number; // moved to investments (not spending)
+  investedCents: number; // moved to investments (not spending, but not available either)
+  leftCents: number; // income - spent - invested: what stayed available
 }
 
 export interface GroupRow {
@@ -45,7 +45,7 @@ export function monthTotals(txs: Transaction[], categories: Category[], month: M
     else if (kind === "income") income += tx.amountCents;
     else spent -= tx.amountCents; // refunds in an expense category reduce spending
   }
-  return { month, spentCents: spent, incomeCents: income, savedCents: income - spent, investedCents: invested };
+  return { month, spentCents: spent, incomeCents: income, investedCents: invested, leftCents: income - spent - invested };
 }
 
 export function monthlySeries(txs: Transaction[], categories: Category[], endMonth: MonthKey, months: number): MonthTotals[] {

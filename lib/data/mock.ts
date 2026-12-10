@@ -59,6 +59,7 @@ export function generateDrafts(): Draft[] {
     add(SAN, 25, 285000, "TRF VENCIMENTO DUALL STUDIO LDA");
     add(SAN, 26, -30000, "TRF P/ POUPANCA 9032");
     add(POU, 26, 30000, "TRF DE CONTA ORDEM 4821");
+    add(SAN, 27, mo % 2 ? -50000 : -40000, "TRF P/ CONTA GIRO DE 7710");
 
     // Groceries
     for (let i = 0, n = int(6, 9); i < n; i++) {
@@ -105,6 +106,8 @@ export function generateDrafts(): Draft[] {
     if (m === "2026-09") add(SAN, 7, -21450, "COMPRA 4821 WOOK LIVROS ESCOLARES");
     if (m === "2026-10") add(SAN, 17, -18990, "COMPRA 4821 IKEA ALFRAGIDE");
     if (m === "2026-11") add(SAN, 28, -9800, "COMPRA 4821 DECATHLON AMADORA");
+    if (m === "2026-08") add(SAN, 9, -20000, "TRF P/ SANTANDER AFORRO");
+    if (m === "2026-10") add(SAN, 13, 15000, "RESGATE SANTANDER AFORRO");
   }
 
   // Fixed rows that the sample CSV (public/exemplo-netbanco.csv) also contains.

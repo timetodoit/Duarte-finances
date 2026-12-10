@@ -73,7 +73,7 @@ describe("summary", () => {
   ];
 
   it("excludes transfers from totals", () => {
-    expect(monthTotals(txs, cats, "2026-11")).toEqual({ month: "2026-11", spentCents: 7000, incomeCents: 200000, savedCents: 193000, investedCents: 0 });
+    expect(monthTotals(txs, cats, "2026-11")).toEqual({ month: "2026-11", spentCents: 7000, incomeCents: 200000, investedCents: 0, leftCents: 193000 });
   });
 
   it("treats money back in an expense category as a refund, not income", () => {
@@ -86,7 +86,7 @@ describe("summary", () => {
   it("keeps investments apart from spending", () => {
     const cats = [...CATEGORIES, { id: "cat-inv", name: "Investimentos", parentId: null, kind: "investment" as const, icon: "", color: "" }];
     const t = monthTotals([tx({ id: "i", amountCents: -100000, categoryId: "cat-inv" }), tx({ id: "s", amountCents: 300000, categoryId: "cat-salario" })], cats, "2026-11");
-    expect(t).toMatchObject({ spentCents: 0, investedCents: 100000, savedCents: 300000 });
+    expect(t).toMatchObject({ spentCents: 0, investedCents: 100000, leftCents: 200000 });
   });
 
   it("rolls subcategories up and compares with last month", () => {

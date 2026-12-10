@@ -21,7 +21,7 @@ const NAV = [
 ];
 
 // Routes reached from "Mais" keep the Mais tab highlighted.
-const MORE = ["/mais", "/subscricoes", "/objetivos", "/relatorios", "/definicoes"];
+const MORE = ["/mais", "/investimentos", "/subscricoes", "/objetivos", "/relatorios", "/definicoes"];
 
 function BottomNav() {
   const path = usePathname();

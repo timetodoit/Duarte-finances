@@ -3,6 +3,7 @@ import { PageHeader } from "@/components/ui";
 import { pt } from "@/lib/i18n/pt";
 
 const ITEMS = [
+  { href: "/investimentos", label: pt.mais.investimentos, icon: "📈", version: null },
   { href: "/subscricoes", label: pt.mais.subscricoes, icon: "🔁", version: null },
   { href: "/objetivos", label: pt.mais.objetivos, icon: "🎯", version: "v2" },
   { href: "/relatorios", label: pt.mais.relatorios, icon: "📰", version: "v3" },

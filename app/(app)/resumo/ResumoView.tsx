@@ -76,11 +76,11 @@ export function ResumoView() {
           <Tile label={t.received} href={movesHref("income")}>
             <AnimatedMoney cents={totals.incomeCents} />
           </Tile>
-          <Tile label={t.saved}>
-            <AnimatedMoney cents={totals.savedCents} className={totals.savedCents >= 0 ? "text-pos" : "text-warn"} />
-          </Tile>
-          <Tile label={t.invested} href={movesHref("investment")} hint={t.investedHint}>
+          <Tile label={t.invested} href="/investimentos" hint={t.investedHint}>
             <AnimatedMoney cents={totals.investedCents} />
+          </Tile>
+          <Tile label={t.left} hint={t.leftHint}>
+            <AnimatedMoney cents={totals.leftCents} className={totals.leftCents >= 0 ? "text-pos" : "text-warn"} />
           </Tile>
         </div>
         {prevTotals && (

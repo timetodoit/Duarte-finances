@@ -145,6 +145,7 @@ Cada movimento tem **categoria** (o quê) e **área** (para quem/onde). Ex.: Com
 ### v2 — planeamento e alertas
 - [x] **Orçamentos** por categoria ou área, com alerta aos 80% e 100% — alertas gerados em SQL (`check_budget_alerts`, trigger em `transactions`/`budgets`); o push fica com as notificações
 - [x] **Subscrições**: deteção (mesmo comerciante, valor ±10%, intervalo regular, ≥3 ocorrências) e alerta de aumento de preço (>5%) — no ecrã e no Início; push fica com as notificações
+- [x] **Investimentos** (Mais → Investimentos): categoria `investment`, total acumulado, mês a mês e por destino; não conta como gasto nem orçamento, mas sai do "Sobrou" no Resumo (recebido − gasto − investido). Total = o que foi posto, não o valor de mercado
 - [ ] **Objetivos de poupança** com progresso
 - [ ] **Crédito habitação**: capital em dívida, prestação, taxa, prestações pagas ligadas aos movimentos
 - [ ] **Alertas**:
@@ -182,7 +183,7 @@ Lê a semana anterior e escreve em `insights` (`kind = weekly`):
 
 ### Relatório mensal — dia 1, 08:23
 Lê o mês anterior e escreve em `insights` (`kind = monthly`):
-- Total gasto e recebido, poupança do mês
+- Total gasto e recebido, investido no mês e total investido, o que sobrou
 - Top 5 categorias e as 5 áreas, vs mês anterior e média de 6 meses
 - Orçamentos cumpridos/falhados
 - Progresso dos objetivos e do crédito habitação
@@ -218,6 +219,7 @@ Perguntas livres no Claude ("quanto gastámos no Carro este ano?"). O Claude con
 | **Movimentos** | Lista, pesquisa, filtros, editar categoria/área/nota, importar CSV |
 | **Resumo** | Mês por categoria e por área, comparação com mês anterior e média |
 | **Orçamentos** | Lista com barras de progresso, criar/editar |
+| **Investimentos** | Total investido, investido por mês, por destino |
 | **Subscrições** | Recorrentes detetadas, próxima cobrança, histórico de preço, marcar como cancelada |
 | **Objetivos** | Objetivos de poupança e crédito habitação |
 | **Relatórios** | Histórico de insights semanais e mensais |

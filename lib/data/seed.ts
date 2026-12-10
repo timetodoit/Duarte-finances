@@ -48,6 +48,7 @@ export const CATEGORIES: Category[] = [
   c("salario", "Salário", "💼", "#0aac23", "income"),
   c("outros-rendimentos", "Outros rendimentos", "➕", "#53c556", "income"),
   c("entre-contas", "Entre contas", "🔄", "#9c9c9c", "transfer"),
+  c("investimentos", "Investimentos", "📈", "#0aac23", "investment"),
 ];
 
 export const ACCOUNTS: Account[] = [
@@ -136,6 +137,8 @@ export const SEED_RULES: CategoryRule[] = [
   r("TRF P/ POUPANCA", "cat-entre-contas", "area-geral", 30),
   r("TRF DE CONTA ORDEM", "cat-entre-contas", "area-geral", 30),
   r("VENCIMENTO", "cat-salario", "area-geral", 30),
+  r("CONTA GIRO", "cat-investimentos", "area-geral", 30),
+  r("SANTANDER AFORRO", "cat-investimentos", "area-geral", 30),
   r("UBER EATS", "cat-restauracao", "area-geral", 15),
   r("GLOVO", "cat-restauracao", "area-geral"),
   r("TELEPIZZA", "cat-restauracao", "area-geral"),
