@@ -243,7 +243,10 @@ export const pt = {
   },
   subs: {
     title: "Subscrições",
-    intro: "Cobranças que se repetem: mesmo comerciante, valor parecido, intervalo regular, pelo menos 3 vezes.",
+    intro: "Cobranças que se repetem: mesmo comerciante, valor parecido, intervalo regular, pelo menos 3 vezes. O que marcares com a categoria Subscrições aparece sempre.",
+    pending: "Por confirmar",
+    pendingIntro: "Marcadas como Subscrições, mas ainda sem cobranças suficientes para saber de quanto em quanto tempo. Não entram no total por mês.",
+    pendingCount: (n: number) => (n === 1 ? "1 cobrança até agora" : `${n} cobranças, intervalo irregular`),
     perMonth: "Por mês",
     activeCount: (n: number) => (n === 1 ? "1 cobrança recorrente" : `${n} cobranças recorrentes`),
     empty: "Ainda não há cobranças recorrentes detetadas. Precisam de aparecer pelo menos 3 vezes.",

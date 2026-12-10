@@ -92,6 +92,39 @@ describe("detectRecurring", () => {
     expect(r).toHaveLength(2);
   });
 
+  it("always shows charges marked as Subscrições, one per price", () => {
+    const S = "cat-subscricoes";
+    const r = detectRecurring(
+      [
+        // iCloud monthly, Apple Music only twice so far, one app bought once
+        tx("2026-09-06", -299, "APPLE.COM/BILL", S),
+        tx("2026-10-06", -299, "APPLE.COM/BILL", S),
+        tx("2026-11-06", -299, "APPLE.COM/BILL", S),
+        tx("2026-10-20", -1099, "APPLE.COM/BILL", S),
+        tx("2026-11-20", -1099, "APPLE.COM/BILL", S),
+        tx("2026-11-02", -499, "APPLE.COM/BILL", S),
+        // unmarked shop with 2 charges: still needs 3
+        tx("2026-10-01", -999, "HBO"),
+        tx("2026-11-01", -999, "HBO"),
+      ],
+      CATEGORIES,
+    );
+    const apple = r.filter((c) => c.merchant === "APPLE.COM/BILL");
+    expect(apple.map((c) => [c.lastCents, c.confirmed, c.interval])).toEqual([
+      [1099, true, "monthly"],
+      [499, false, "monthly"],
+      [299, true, "monthly"],
+    ]);
+    expect(new Set(apple.map((c) => c.key)).size).toBe(3);
+    expect(r.some((c) => c.merchant === "HBO")).toBe(false);
+  });
+
+  it("shows a single charge marked as Subscrições as por confirmar", () => {
+    const r = detectRecurring([tx("2026-11-06", -299, "APPLE.COM/BILL", "cat-subscricoes")], CATEGORIES);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ confirmed: false, occurrences: [{ amountCents: 299 }] });
+  });
+
   it("ignores income, transfers and investments", () => {
     const salary = [1, 2, 3].map((m) => tx(`2026-0${m}-25`, 285000, "VENCIMENTO"));
     const transfers = [1, 2, 3].map((m) => tx(`2026-0${m}-26`, -30000, "TRF P/ POUPANCA", "cat-entre-contas"));

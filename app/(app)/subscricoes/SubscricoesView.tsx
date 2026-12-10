@@ -20,7 +20,8 @@ export function SubscricoesView() {
 
   const charges = useMemo(() => detectRecurring(store.transactions, store.categories), [store.transactions, store.categories]);
   const statusOf = (c: RecurringCharge): RecurringStatus => store.recurring[c.key]?.status ?? "active";
-  const active = charges.filter((c) => statusOf(c) === "active");
+  const active = charges.filter((c) => c.confirmed && statusOf(c) === "active");
+  const pending = charges.filter((c) => !c.confirmed && statusOf(c) === "active");
   const cancelled = charges.filter((c) => statusOf(c) === "cancelled");
   const ignored = charges.filter((c) => statusOf(c) === "ignored");
   const monthly = active.reduce((s, c) => s + c.monthlyCents, 0);
@@ -52,6 +53,14 @@ export function SubscricoesView() {
           <p className="py-8 text-center text-sm text-ink-2">{t.empty}</p>
         ) : (
           <ChargeList charges={active} onOpen={setOpenKey} />
+        )}
+
+        {pending.length > 0 && (
+          <section>
+            <SectionTitle>{t.pending}</SectionTitle>
+            <ChargeList charges={pending} onOpen={setOpenKey} />
+            <p className="mt-1 px-1 text-xs text-ink-2">{t.pendingIntro}</p>
+          </section>
         )}
 
         {cancelled.length > 0 && (
@@ -88,8 +97,14 @@ function ChargeList({ charges, onOpen, muted }: { charges: RecurringCharge[]; on
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{c.merchant}</span>
                 <span className="mt-0.5 block truncate text-xs text-ink-2">
-                  {t.intervals[c.interval]}
-                  {c.variable ? ` · ${t.variable}` : ""} · {t.next(shortDate(c.nextExpected))}
+                  {c.confirmed ? (
+                    <>
+                      {t.intervals[c.interval]}
+                      {c.variable ? ` · ${t.variable}` : ""} · {t.next(shortDate(c.nextExpected))}
+                    </>
+                  ) : (
+                    t.pendingCount(c.occurrences.length)
+                  )}
                 </span>
                 {chargedAgain && <span className="mt-0.5 block text-xs font-medium text-warn">{t.chargedAgain}</span>}
               </span>
@@ -142,8 +157,8 @@ function ChargeSheet({ charge, status, onClose }: { charge: RecurringCharge; sta
     >
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="rounded-xl bg-surface p-2">
-          <div className="text-[11px] text-ink-2">{t.intervals[charge.interval]}</div>
-          <div className="tabular font-semibold">{formatMoney(charge.monthlyCents)}</div>
+          <div className="text-[11px] text-ink-2">{charge.confirmed ? t.intervals[charge.interval] : t.pending}</div>
+          <div className="tabular font-semibold">{charge.confirmed ? formatMoney(charge.monthlyCents) : "—"}</div>
           <div className="text-[10px] text-ink-2">{t.perMonth.toLowerCase()}</div>
         </div>
         <div className="rounded-xl bg-surface p-2">
@@ -156,7 +171,9 @@ function ChargeSheet({ charge, status, onClose }: { charge: RecurringCharge; sta
           <div className="tabular font-semibold">{formatMoney(charge.avgCents)}</div>
         </div>
       </div>
-      <p className="mt-3 text-sm text-ink-2">{t.next(formatShortDate(charge.nextExpected))}</p>
+      <p className="mt-3 text-sm text-ink-2">
+        {charge.confirmed ? t.next(formatShortDate(charge.nextExpected)) : t.pendingCount(charge.occurrences.length)}
+      </p>
 
       <h3 className="mt-4 mb-1 text-sm font-semibold text-ink-2">{t.history}</h3>
       <ul className="divide-y divide-line rounded-2xl bg-surface px-3 text-sm">
